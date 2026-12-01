@@ -1471,3 +1471,89 @@
 .view-drawer :deep(.el-drawer__body) {
   padding-bottom: 80px;
 }
+
+/* ============================================
+   全局体验增强（滚动条 / 焦点 / 动效 / 通用容器 / 表格空态）
+   说明：仅追加增强规则，不覆盖既有页面样式
+   ============================================ */
+
+/* 统一细滚动条 */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--neutral-300) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--neutral-300);
+  border: 2px solid transparent;
+  background-clip: content-box;
+  border-radius: var(--radius-full);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--neutral-400);
+  background-clip: content-box;
+}
+
+/* 键盘焦点可见性（按钮与输入框不重复描边） */
+:focus-visible {
+  outline: 2px solid var(--primary-400);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.el-button:focus-visible,
+.el-input__wrapper:focus-within,
+.el-textarea__inner:focus-visible {
+  outline: none;
+}
+
+/* 通用页面容器：大屏下避免内容过度拉伸 */
+.page-container {
+  width: 100%;
+  max-width: 1680px;
+  margin: 0 auto;
+}
+
+/* 文本工具类 */
+.text-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.text-muted {
+  color: var(--text-tertiary);
+}
+
+/* Element Plus 表格空态排版 */
+.el-table .el-table__empty-block {
+  min-height: 160px;
+}
+
+.el-table .el-table__empty-text {
+  width: 100%;
+  line-height: 1.6;
+  color: var(--text-tertiary);
+}
+
+/* 尊重用户「减少动效」偏好 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

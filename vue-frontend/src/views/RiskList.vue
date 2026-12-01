@@ -1,22 +1,20 @@
 <template>
   <div class="risk-list">
-    <div class="risk-list-header">
-      <div class="header-left">
-        <el-button text @click="$router.back()">
-          <el-icon><ArrowLeft /></el-icon>
-          返回项目
-        </el-button>
-        <h2>{{ projectName }} - 风险与问题管理</h2>
-      </div>
-      <div class="header-actions">
+    <ListPageLayout
+      :title="`${projectName} - 风险与问题管理`"
+      back
+      back-text="返回项目"
+      @back="$router.back()"
+    >
+      <template #actions>
         <el-button type="primary" @click="showRiskDialog = true">
           <el-icon><Plus /></el-icon>
           新建风险/问题
         </el-button>
-      </div>
-    </div>
+      </template>
 
-    <el-row :gutter="16" class="risk-stats">
+      <template #stats>
+        <el-row :gutter="16" class="risk-stats">
       <el-col :span="6">
         <el-card shadow="hover" class="stat-card">
           <div class="stat-content">
@@ -49,9 +47,11 @@
           </div>
         </el-card>
       </el-col>
-    </el-row>
+      </el-row>
+      </template>
 
-    <el-card class="filter-card" shadow="never">
+      <template #filters>
+      <el-card class="filter-card" shadow="never">
       <el-form :model="filters" label-width="80px">
         <el-row :gutter="20">
           <el-col :span="5">
@@ -107,9 +107,10 @@
           </el-col>
         </el-row>
       </el-form>
-    </el-card>
+      </el-card>
+      </template>
 
-    <el-card class="table-card" shadow="never">
+      <el-card class="table-card" shadow="never">
       <el-table :data="risks" stripe v-loading="loading">
         <el-table-column type="selection" width="55" />
         <el-table-column prop="id" label="ID" width="80" />
@@ -166,7 +167,9 @@
         </el-table-column>
       </el-table>
 
-      <div class="pagination-container">
+      </el-card>
+
+      <template #pagination>
         <el-pagination
           v-model:current-page="pagination.page"
           v-model:page-size="pagination.per_page"
@@ -176,8 +179,8 @@
           @size-change="handleSizeChange"
           @current-change="handlePageChange"
         />
-      </div>
-    </el-card>
+      </template>
+    </ListPageLayout>
 
     <el-dialog v-model="showRiskDialog" :title="dialogTitle" width="700px" @closed="resetForm">
       <el-form :model="riskForm" :rules="formRules" ref="formRef" label-width="100px">
@@ -291,8 +294,9 @@
 import { ref, onMounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowLeft, Plus, Edit, Delete } from '@element-plus/icons-vue'
+import { Plus, Edit, Delete } from '@element-plus/icons-vue'
 import { apiService } from '@/services/api'
+import ListPageLayout from '@/components/common/ListPageLayout.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -610,27 +614,8 @@ onMounted(() => {
   padding: 20px;
 }
 
-.risk-list-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 20px;
-}
-
-.header-left {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-
-.header-left h2 {
-  margin: 0;
-  font-size: 20px;
-  color: #303133;
-}
-
 .risk-stats {
-  margin-bottom: 20px;
+  margin-bottom: 0;
 }
 
 .stat-card {
@@ -667,17 +652,11 @@ onMounted(() => {
 }
 
 .filter-card {
-  margin-bottom: 20px;
+  margin-bottom: 0;
 }
 
 .table-card {
   background: #fff;
-}
-
-.pagination-container {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 20px;
 }
 
 .exposure-high {

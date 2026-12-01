@@ -4,6 +4,7 @@
 from flask import Blueprint, request, jsonify
 from datetime import datetime, timedelta
 from utils.time_utils import now_china
+from utils.api_response import clamp_pagination
 from flask_jwt_extended import jwt_required, get_jwt_identity
 
 # 创建通知蓝图
@@ -27,9 +28,11 @@ def get_notifications():
     
     current_user_id = get_jwt_identity()
     
-    # 获取查询参数
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 20, type=int)
+    # 获取查询参数（统一收敛分页边界）
+    page, per_page = clamp_pagination(
+        request.args.get('page', 1, type=int),
+        request.args.get('per_page', 20, type=int)
+    )
     is_read = request.args.get('is_read')  # true/false
     notification_type = request.args.get('type')
     

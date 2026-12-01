@@ -4322,6 +4322,21 @@ def migrate_database():
         logger.error(f"数据库迁移检查失败: {str(e)}")
 
 # 初始化数据库和创建示例数据
+def ensure_performance_indexes():
+    """为高频查询字段补建索引（幂等，仅对已存在的表与列生效）。
+
+    具体索引定义与执行逻辑位于 utils.db_maintenance，便于运维脚本复用；
+    失败仅记录 warning，不影响启动。
+    """
+    from utils.db_maintenance import ensure_indexes
+
+    try:
+        created = ensure_indexes(db.engine)
+        logger.info(f"高频查询索引检查完成（{created} 项）")
+    except Exception as e:
+        logger.warning(f"创建性能索引失败（已忽略）: {e}")
+
+
 def init_db():
     """初始化数据库"""
     try:
@@ -4341,6 +4356,9 @@ def init_db():
             
             # 执行数据库迁移，添加缺失的列
             migrate_database()
+
+            # 为高频查询字段补建索引（幂等，失败不阻断启动）
+            ensure_performance_indexes()
             
             logger.info("数据库表创建完成")
             

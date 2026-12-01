@@ -320,6 +320,32 @@
             </div>
           </template>
         </el-table-column>
+
+        <template #empty>
+          <PageState
+            empty
+            compact
+            empty-icon="FolderOpened"
+            :empty-title="projects.length === 0 ? '暂无项目' : '没有符合条件的项目'"
+            :empty-description="
+              projects.length === 0
+                ? '创建第一个项目，开始跟踪进度、成员与交付'
+                : '尝试调整搜索关键字或筛选条件'
+            "
+          >
+            <template #action>
+              <el-button
+                v-if="projects.length === 0"
+                type="primary"
+                class="btn-gradient"
+                @click="showCreateDialog = true"
+              >
+                <el-icon><Plus /></el-icon>
+                <span>新建项目</span>
+              </el-button>
+            </template>
+          </PageState>
+        </template>
       </el-table>
     </el-card>
     
@@ -674,6 +700,7 @@ import { Plus, Search, Download, FolderOpened, Check, Timer, Warning, InfoFilled
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { apiService } from '@/services/api'
+import PageState from '@/components/common/PageState.vue'
 
 const router = useRouter()
 const route = useRoute()

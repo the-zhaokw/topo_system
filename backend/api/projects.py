@@ -1,6 +1,7 @@
 from flask import Blueprint, request, jsonify
 from datetime import datetime
 from utils.time_utils import now_china
+from utils.api_response import clamp_pagination, pagination_meta, success_response
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from sqlalchemy.orm import joinedload
 import logging
@@ -157,9 +158,11 @@ def get_projects():
     except Exception as e:
         logger.error(f"获取项目列表请求日志记录失败: {str(e)}")
     
-    # 获取查询参数
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 20, type=int)
+    # 获取查询参数（统一收敛分页边界，避免超大分页冲击数据库）
+    page, per_page = clamp_pagination(
+        request.args.get('page', 1, type=int),
+        request.args.get('per_page', 20, type=int)
+    )
     status = request.args.get('status')
     manager = request.args.get('manager', type=int)
     search = request.args.get('search', '').strip()
@@ -303,17 +306,9 @@ def get_projects():
     except Exception as e:
         logger.error(f"获取项目列表业务日志记录失败: {str(e)}")
     
-    return jsonify({
-        'success': True,
-        'message': '获取项目列表成功',
-        'data': {
-            'projects': projects_data,
-            'total': pagination.total,
-            'page': pagination.page,
-            'pages': pagination.pages,
-            'per_page': pagination.per_page
-        }
-    }), 200
+    data = {'projects': projects_data}
+    data.update(pagination_meta(pagination))
+    return success_response(data=data, message='获取项目列表成功')
 
 # 获取项目详情
 @projects_bp.route('/<int:project_id>', methods=['GET'])

@@ -4,6 +4,7 @@
 from flask import Blueprint, request, jsonify, send_file, make_response
 from datetime import datetime, timedelta
 from utils.time_utils import now_china
+from utils.api_response import clamp_pagination
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from sqlalchemy import func
 from io import BytesIO
@@ -60,8 +61,10 @@ def get_activities():
     User, Activity, Bug, Project, WorkLog, app, db = get_models()
 
     with app.app_context():
-        page = request.args.get('page', 1, type=int)
-        per_page = request.args.get('per_page', 20, type=int)
+        page, per_page = clamp_pagination(
+            request.args.get('page', 1, type=int),
+            request.args.get('per_page', 20, type=int)
+        )
         resource_type = request.args.get('resource_type')
         action = request.args.get('action')
         user_name = request.args.get('user_name')

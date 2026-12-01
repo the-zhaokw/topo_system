@@ -75,6 +75,46 @@
 
     <!-- 看板主体 -->
     <div class="kanban-container" v-loading="loading">
+      <!-- 看板概览：关键指标前置，避免每次都要打开统计弹窗 -->
+      <div class="kanban-summary">
+        <div class="summary-item">
+          <div class="summary-icon summary-icon-total">
+            <el-icon><Operation /></el-icon>
+          </div>
+          <div class="summary-text">
+            <span class="summary-value">{{ boardSummary.total }}</span>
+            <span class="summary-label">总卡片</span>
+          </div>
+        </div>
+        <div class="summary-item">
+          <div class="summary-icon summary-icon-progress">
+            <el-icon><Refresh /></el-icon>
+          </div>
+          <div class="summary-text">
+            <span class="summary-value">{{ boardSummary.inProgress }}</span>
+            <span class="summary-label">开发中</span>
+          </div>
+        </div>
+        <div class="summary-item">
+          <div class="summary-icon summary-icon-test">
+            <el-icon><DataAnalysis /></el-icon>
+          </div>
+          <div class="summary-text">
+            <span class="summary-value">{{ boardSummary.pendingTest }}</span>
+            <span class="summary-label">待测试</span>
+          </div>
+        </div>
+        <div class="summary-item" :class="{ 'is-warn': boardSummary.overdueIssues > 0 }">
+          <div class="summary-icon summary-icon-overdue">
+            <el-icon><AlarmClock /></el-icon>
+          </div>
+          <div class="summary-text">
+            <span class="summary-value">{{ boardSummary.overdueIssues }}</span>
+            <span class="summary-label">逾期客户问题</span>
+          </div>
+        </div>
+      </div>
+
       <div class="kanban-board-scroll">
         <div class="kanban-columns">
           <div
@@ -95,6 +135,14 @@
                   :max="99"
                   class="column-count"
                 />
+                <span
+                  v-if="col.key === 'customer_issue' && boardSummary.overdueIssues > 0"
+                  class="column-overdue"
+                  :title="`${boardSummary.overdueIssues} 个客户问题已逾期`"
+                >
+                  <el-icon><AlarmClock /></el-icon>
+                  {{ boardSummary.overdueIssues }}
+                </span>
               </div>
               <div class="column-actions">
                 <el-tooltip content="新增卡片" placement="top">
@@ -629,6 +677,21 @@ const slaScanning = ref(false)
 const currentColumnName = computed(() => {
   const col = columns.value.find((c) => c.key === createForm.column)
   return col ? col.name : ''
+})
+
+// 看板概览指标：基于当前筛选后的卡片实时计算
+const boardSummary = computed(() => {
+  const items = allItems.value
+  const countByColumn = (key) => items.filter((it) => it.column === key).length
+  const overdueIssues = items.filter(
+    (it) => it.column === 'customer_issue' && !it.resolved_at && it.due_at && new Date(it.due_at) < new Date()
+  ).length
+  return {
+    total: items.length,
+    inProgress: countByColumn('in_progress'),
+    pendingTest: countByColumn('pending_test'),
+    overdueIssues
+  }
 })
 
 function getItemsByColumn(key) {
@@ -1290,6 +1353,94 @@ async function onDetailDelete(item) {
 .kanban-container {
   padding: 18px 20px 24px;
 }
+
+/* 看板概览指标 */
+.kanban-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.summary-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--glass-bg);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-card);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.summary-item.is-warn {
+  border-color: rgba(239, 68, 68, 0.35);
+  background: rgba(254, 242, 242, 0.85);
+}
+.summary-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  flex-shrink: 0;
+}
+.summary-icon-total {
+  color: #0ea5e9;
+  background: rgba(14, 165, 233, 0.12);
+}
+.summary-icon-progress {
+  color: #f59e0b;
+  background: rgba(245, 158, 11, 0.12);
+}
+.summary-icon-test {
+  color: #8b5cf6;
+  background: rgba(139, 92, 246, 0.12);
+}
+.summary-icon-overdue {
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.12);
+}
+.summary-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.summary-value {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.summary-item.is-warn .summary-value {
+  color: #ef4444;
+}
+.summary-label {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.column-overdue {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.12);
+}
+@media (max-width: 900px) {
+  .kanban-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 .kanban-board-scroll {
   overflow-x: auto;
   padding-bottom: 12px;
@@ -1318,7 +1469,8 @@ async function onDetailDelete(item) {
   border-radius: 14px;
   display: flex;
   flex-direction: column;
-  max-height: calc(100vh - 220px);
+  max-height: calc(100vh - 300px);
+  min-height: 240px;
   transition: all 0.2s ease;
   box-shadow: var(--shadow-soft);
 }

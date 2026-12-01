@@ -55,30 +55,43 @@
                 </div>
               </template>
               <div class="org-content">
-                <div
-                  v-for="(project, index) in userProjects"
-                  :key="project.id"
-                  class="org-item liquid-glass-list-item"
-                  :style="{ animationDelay: `${index * 50}ms` }"
-                  @click="$router.push(`/projects/${project.id}`)"
+                <PageState
+                  :loading="projectsLoading"
+                  :error="projectsError"
+                  :empty="!projectsLoading && !projectsError && userProjects.length === 0"
+                  compact
+                  skeleton
+                  :skeleton-rows="3"
+                  loading-text="正在加载项目…"
+                  empty-icon="Folder"
+                  empty-title="暂无参与的项目"
+                  empty-description="加入项目后，你的工作台会展示在这里"
+                  @retry="fetchUserProjects"
                 >
-                  <div class="project-info">
-                    <div class="project-avatar">
-                      {{ project.name.charAt(0).toUpperCase() }}
+                  <div
+                    v-for="(project, index) in userProjects"
+                    :key="project.id"
+                    class="org-item liquid-glass-list-item"
+                    :style="{ animationDelay: `${index * 50}ms` }"
+                    @click="$router.push(`/projects/${project.id}`)"
+                  >
+                    <div class="project-info">
+                      <div class="project-avatar">
+                        {{ project.name.charAt(0).toUpperCase() }}
+                      </div>
+                      <div class="project-details">
+                        <span class="project-name">{{ project.name }}</span>
+                        <span class="project-manager">
+                          <el-icon><User /></el-icon>
+                          {{ project.manager }}
+                        </span>
+                      </div>
                     </div>
-                    <div class="project-details">
-                      <span class="project-name">{{ project.name }}</span>
-                      <span class="project-manager">
-                        <el-icon><User /></el-icon>
-                        {{ project.manager }}
-                      </span>
-                    </div>
+                    <el-button type="primary" link class="project-link">
+                      <el-icon><ArrowRight /></el-icon>
+                    </el-button>
                   </div>
-                  <el-button type="primary" link class="project-link">
-                    <el-icon><ArrowRight /></el-icon>
-                  </el-button>
-                </div>
-                <el-empty v-if="userProjects.length === 0" description="暂无参与的项目" :image-size="60" />
+                </PageState>
               </div>
             </el-card>
           </LiquidGlassCard>
@@ -531,6 +544,7 @@ import {
 import { formatDate } from '@/utils/dateUtils'
 import { apiService } from '@/services/api'
 import LiquidGlassCard from '@/components/common/LiquidGlassCard.vue'
+import PageState from '@/components/common/PageState.vue'
 
 const router = useRouter()
 const userStore = useUserStore()
@@ -581,13 +595,18 @@ const activityChart = ref(null)
 
 // 用户参与的项目数据
 const userProjects = ref([])
+const projectsLoading = ref(true)
+const projectsError = ref(null)
 
 // 获取用户参与的项目
 const fetchUserProjects = async () => {
+  projectsLoading.value = true
+  projectsError.value = null
   try {
     const currentUser = userStore.currentUser
     if (!currentUser) {
       console.warn('用户未登录，无法获取项目列表')
+      projectsLoading.value = false
       return
     }
     
@@ -621,8 +640,11 @@ const fetchUserProjects = async () => {
     console.log('用户参与的项目:', userProjects.value)
   } catch (error) {
     console.error('获取用户参与的项目失败:', error)
-    // 如果获取失败，显示空列表而不是硬编码数据
+    // 如果获取失败，显示错误态并允许重试
     userProjects.value = []
+    projectsError.value = '项目列表加载失败，请检查网络后重试'
+  } finally {
+    projectsLoading.value = false
   }
 }
 

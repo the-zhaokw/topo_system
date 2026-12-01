@@ -1,16 +1,45 @@
 <template>
   <div class="project-log-list">
-    <div class="log-list-header">
-      <h2>项目日志</h2>
-      <div class="header-actions">
+    <ListPageLayout title="项目日志" subtitle="记录项目进展、工时与阶段总结">
+      <template #actions>
         <el-button type="primary" @click="showCreateDialog = true" v-if="currentUser">
           <el-icon><Plus /></el-icon>
           新建日志
         </el-button>
-      </div>
-    </div>
+      </template>
 
-    <el-card v-if="projectId" class="project-filter-tip" shadow="never">
+      <template #stats>
+      <el-card class="stats-card" shadow="never" v-if="stats">
+      <el-row :gutter="16">
+        <el-col :span="6">
+          <div class="stat-item">
+            <div class="stat-number">{{ stats.total_logs || 0 }}</div>
+            <div class="stat-label">总日志数</div>
+          </div>
+        </el-col>
+        <el-col :span="6">
+          <div class="stat-item">
+            <div class="stat-number">{{ stats.draft_logs || 0 }}</div>
+            <div class="stat-label">草稿</div>
+          </div>
+        </el-col>
+        <el-col :span="6">
+          <div class="stat-item">
+            <div class="stat-number">{{ stats.completed_logs || 0 }}</div>
+            <div class="stat-label">已完成</div>
+          </div>
+        </el-col>
+        <el-col :span="6">
+          <div class="stat-item">
+            <div class="stat-number">{{ stats.total_hours || 0 }}h</div>
+            <div class="stat-label">总工时</div>
+          </div>
+        </el-col>
+      </el-row>
+      </el-card>
+      </template>
+
+      <el-card v-if="projectId" class="project-filter-tip" shadow="never">
       <div class="project-filter-content">
         <el-icon><Filter /></el-icon>
         <span>当前显示项目 ID {{ projectId }} 下的日志</span>
@@ -20,7 +49,8 @@
       </div>
     </el-card>
 
-    <el-card class="filter-card" shadow="never">
+      <template #filters>
+      <el-card class="filter-card" shadow="never">
       <el-form :model="filters" label-width="80px">
         <el-row :gutter="20">
           <el-col :span="6">
@@ -83,38 +113,10 @@
           </el-col>
         </el-row>
       </el-form>
-    </el-card>
+      </el-card>
+      </template>
 
-    <el-card class="stats-card" shadow="never" v-if="stats">
-      <el-row :gutter="16">
-        <el-col :span="6">
-          <div class="stat-item">
-            <div class="stat-number">{{ stats.total_logs || 0 }}</div>
-            <div class="stat-label">总日志数</div>
-          </div>
-        </el-col>
-        <el-col :span="6">
-          <div class="stat-item">
-            <div class="stat-number">{{ stats.draft_logs || 0 }}</div>
-            <div class="stat-label">草稿</div>
-          </div>
-        </el-col>
-        <el-col :span="6">
-          <div class="stat-item">
-            <div class="stat-number">{{ stats.completed_logs || 0 }}</div>
-            <div class="stat-label">已完成</div>
-          </div>
-        </el-col>
-        <el-col :span="6">
-          <div class="stat-item">
-            <div class="stat-number">{{ stats.total_hours || 0 }}h</div>
-            <div class="stat-label">总工时</div>
-          </div>
-        </el-col>
-      </el-row>
-    </el-card>
-
-    <el-card class="log-list-card" shadow="never">
+      <el-card class="log-list-card" shadow="never">
       <el-table
         :data="logs"
         v-loading="loading"
@@ -185,7 +187,9 @@
         </el-table-column>
       </el-table>
 
-      <div class="pagination-container">
+      </el-card>
+
+      <template #pagination>
         <el-pagination
           v-model:current-page="pagination.currentPage"
           v-model:page-size="pagination.pageSize"
@@ -195,8 +199,8 @@
           @size-change="handleSizeChange"
           @current-change="handleCurrentChange"
         />
-      </div>
-    </el-card>
+      </template>
+    </ListPageLayout>
 
     <el-dialog
       v-model="showCreateDialog"
@@ -334,6 +338,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Search, Filter } from '@element-plus/icons-vue'
 import { apiService } from '@/services/api'
 import { useUserStore } from '@/stores/user'
+import ListPageLayout from '@/components/common/ListPageLayout.vue'
 import { parseUTCDate } from '@/utils/dateUtils'
 
 const router = useRouter()
@@ -697,24 +702,6 @@ onUnmounted(() => {
   padding: 20px;
 }
 
-.log-list-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 20px;
-}
-
-.log-list-header h2 {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 600;
-}
-
-.header-actions {
-  display: flex;
-  gap: 10px;
-}
-
 .project-filter-tip {
   margin-bottom: 16px;
   background-color: #f5f7fa;
@@ -727,11 +714,11 @@ onUnmounted(() => {
 }
 
 .filter-card {
-  margin-bottom: 16px;
+  margin-bottom: 0;
 }
 
 .stats-card {
-  margin-bottom: 16px;
+  margin-bottom: 0;
 }
 
 .stat-item {
@@ -752,13 +739,7 @@ onUnmounted(() => {
 }
 
 .log-list-card {
-  margin-bottom: 16px;
-}
-
-.pagination-container {
-  margin-top: 20px;
-  display: flex;
-  justify-content: flex-end;
+  margin-bottom: 0;
 }
 
 .log-detail {

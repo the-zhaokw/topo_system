@@ -9,6 +9,7 @@ from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from datetime import datetime
 from utils.time_utils import now_china
+from utils.api_response import clamp_pagination
 import json
 
 project_logs_bp = Blueprint('project_logs', __name__, url_prefix='/project-logs')
@@ -49,8 +50,10 @@ def get_logs():
     status = request.args.get('status')
     created_by = request.args.get('created_by', type=int)
     search = request.args.get('search')
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 20, type=int)
+    page, per_page = clamp_pagination(
+        request.args.get('page', 1, type=int),
+        request.args.get('per_page', 20, type=int)
+    )
     sort = request.args.get('sort', 'created_at')
     order = request.args.get('order', 'desc')
 

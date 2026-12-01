@@ -1,6 +1,7 @@
 from flask import Blueprint, request, jsonify
 from datetime import datetime, date
 from utils.time_utils import now_china
+from utils.api_response import clamp_pagination
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from sqlalchemy.orm import joinedload
 import logging
@@ -42,8 +43,10 @@ def get_risks():
     category = request.args.get('category')
     assigned_to = request.args.get('assigned_to', type=int)
     search = request.args.get('search')
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 20, type=int)
+    page, per_page = clamp_pagination(
+        request.args.get('page', 1, type=int),
+        request.args.get('per_page', 20, type=int)
+    )
 
     query = Risk.query
 
