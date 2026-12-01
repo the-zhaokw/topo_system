@@ -1,0 +1,269 @@
+{
+  "description": "已知的前端调用但后端缺失接口基线；修复后请重新生成",
+  "missing": [
+    {
+      "method": "DELETE",
+      "path": "/attendance/exceptions/{}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/attendance/leave-applications/{}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/attendance/overtime-applications/{}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/common/files/{}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/issues/{}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/requirement-sets/{}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/requirements/{}"
+    },
+    {
+      "method": "GET",
+      "path": "/attendance/approvals"
+    },
+    {
+      "method": "GET",
+      "path": "/attendance/exceptions/{}"
+    },
+    {
+      "method": "GET",
+      "path": "/attendance/export"
+    },
+    {
+      "method": "GET",
+      "path": "/attendance/leave-applications/{}"
+    },
+    {
+      "method": "GET",
+      "path": "/attendance/overtime-applications/{}"
+    },
+    {
+      "method": "GET",
+      "path": "/attendance/reports/department"
+    },
+    {
+      "method": "GET",
+      "path": "/attendance/reports/monthly"
+    },
+    {
+      "method": "GET",
+      "path": "/attendance/shifts/{}"
+    },
+    {
+      "method": "GET",
+      "path": "/attendance/summary/absence"
+    },
+    {
+      "method": "GET",
+      "path": "/attendance/summary/overtime"
+    },
+    {
+      "method": "GET",
+      "path": "/attendance/user-shifts/batch"
+    },
+    {
+      "method": "GET",
+      "path": "/attendance/user-shifts/{}"
+    },
+    {
+      "method": "GET",
+      "path": "/common/files/{}"
+    },
+    {
+      "method": "GET",
+      "path": "/issues/{}"
+    },
+    {
+      "method": "GET",
+      "path": "/knowledge/articles/{}/versions"
+    },
+    {
+      "method": "GET",
+      "path": "/knowledge/articles/{}/versions/compare"
+    },
+    {
+      "method": "GET",
+      "path": "/knowledge/articles/{}/versions/{}/restore"
+    },
+    {
+      "method": "GET",
+      "path": "/knowledge/enhanced/articles/{}/export/{}"
+    },
+    {
+      "method": "GET",
+      "path": "/knowledge/enhanced/articles/{}/links"
+    },
+    {
+      "method": "GET",
+      "path": "/knowledge/enhanced/articles/{}/related"
+    },
+    {
+      "method": "GET",
+      "path": "/knowledge/enhanced/search/advanced"
+    },
+    {
+      "method": "GET",
+      "path": "/knowledge/enhanced/search/suggestions"
+    },
+    {
+      "method": "GET",
+      "path": "/knowledge/shares/{}"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{}/issues"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{}/requirement-sets"
+    },
+    {
+      "method": "GET",
+      "path": "/requirement-documents/{}/reviews"
+    },
+    {
+      "method": "GET",
+      "path": "/requirement-documents/{}/statistics"
+    },
+    {
+      "method": "GET",
+      "path": "/requirement-links/types"
+    },
+    {
+      "method": "GET",
+      "path": "/requirement-sets/{}"
+    },
+    {
+      "method": "GET",
+      "path": "/requirement-sets/{}/items"
+    },
+    {
+      "method": "GET",
+      "path": "/requirements/{}"
+    },
+    {
+      "method": "GET",
+      "path": "/statistics/export/{}"
+    },
+    {
+      "method": "GET",
+      "path": "/statistics/users"
+    },
+    {
+      "method": "GET",
+      "path": "/test-management/cases/export/xmind/{}"
+    },
+    {
+      "method": "GET",
+      "path": "/test-management/suites/{}/version"
+    },
+    {
+      "method": "POST",
+      "path": "/attendance/approve/{}/{}"
+    },
+    {
+      "method": "POST",
+      "path": "/attendance/exceptions"
+    },
+    {
+      "method": "POST",
+      "path": "/attendance/records"
+    },
+    {
+      "method": "POST",
+      "path": "/attendance/user-shifts"
+    },
+    {
+      "method": "POST",
+      "path": "/attendance/work-calendar"
+    },
+    {
+      "method": "POST",
+      "path": "/bug-statistics/custom-report"
+    },
+    {
+      "method": "POST",
+      "path": "/common/upload"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{}/issues"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{}/requirement-sets"
+    },
+    {
+      "method": "POST",
+      "path": "/requirement-documents/{}/comments"
+    },
+    {
+      "method": "POST",
+      "path": "/requirement-items/{}/comments"
+    },
+    {
+      "method": "POST",
+      "path": "/requirement-reviews/{}/submit"
+    },
+    {
+      "method": "POST",
+      "path": "/requirement-sets/{}/items"
+    },
+    {
+      "method": "POST",
+      "path": "/test-management/cases/{}/restore/{}"
+    },
+    {
+      "method": "POST",
+      "path": "/upload"
+    },
+    {
+      "method": "POST",
+      "path": "/users/batch-update-position"
+    },
+    {
+      "method": "PUT",
+      "path": "/activities/{}"
+    },
+    {
+      "method": "PUT",
+      "path": "/attendance/exceptions/{}"
+    },
+    {
+      "method": "PUT",
+      "path": "/attendance/overtime-applications/{}"
+    },
+    {
+      "method": "PUT",
+      "path": "/attendance/records/{}"
+    },
+    {
+      "method": "PUT",
+      "path": "/attendance/user-shifts/{}"
+    },
+    {
+      "method": "PUT",
+      "path": "/issues/{}"
+    },
+    {
+      "method": "PUT",
+      "path": "/requirement-sets/{}"
+    },
+    {
+      "method": "PUT",
+      "path": "/requirements/{}"
+    }
+  ]
+}

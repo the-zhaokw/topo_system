@@ -45,6 +45,34 @@ export default defineConfig({
       }
     }
   },
+  // 预览生产构建产物时同样需要代理到 Flask 后端
+  preview: {
+    port: 3000,
+    host: '0.0.0.0',
+    strictPort: true,
+    // 允许通过内网穿透域名访问
+    allowedHosts: true,
+    proxy: {
+      '/api': {
+        target: 'http://localhost:5000',
+        changeOrigin: true,
+        timeout: 30000,
+        proxyTimeout: 30000
+      },
+      '/auth': {
+        target: 'http://localhost:5000',
+        changeOrigin: true,
+        timeout: 30000,
+        proxyTimeout: 30000
+      },
+      '/uploads': {
+        target: 'http://localhost:5000',
+        changeOrigin: true,
+        timeout: 60000,
+        proxyTimeout: 60000
+      }
+    }
+  },
   build: {
     outDir: 'dist',
     assetsDir: 'assets',
