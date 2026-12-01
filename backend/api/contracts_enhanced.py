@@ -94,7 +94,7 @@ class IntellectualPropertyAnalysisResource(Resource):
             'message': '知识产权条款分析完成'
         }
     
-    def get(self, clause_type):
+    def get(self, clause_type=None):
         """
         获取标准知识产权条款模板
         
@@ -103,10 +103,24 @@ class IntellectualPropertyAnalysisResource(Resource):
         """
         ip_service = get_ip_service()
         
+        # 兼容 /ip/analyze?clause_type=xxx 的调用方式
+        clause_type = clause_type or request.args.get('clause_type')
+        if not clause_type:
+            return {
+                'error': '缺少条款类型参数 clause_type',
+                'available_types': [
+                    'background_ip', 'foreground_ip', 'patent_license',
+                    'source_code_deposit', 'ip_indemnification', 'confidentiality'
+                ]
+            }, 400
+        
         # 获取自定义参数（可选）
         custom_params = request.args.get('params')
         import json
-        params_dict = json.loads(custom_params) if custom_params else {}
+        try:
+            params_dict = json.loads(custom_params) if custom_params else {}
+        except (TypeError, ValueError):
+            return {'error': 'params 必须是合法的 JSON 字符串'}, 400
         
         # 生成标准条款
         clause = ip_service.generate_ip_clause(clause_type, params_dict)

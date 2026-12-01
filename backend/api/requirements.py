@@ -7,7 +7,8 @@
 from flask import Blueprint, request, jsonify, make_response
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from functools import wraps
-from datetime import datetime
+from datetime import datetime, timedelta
+from sqlalchemy import func
 from utils.time_utils import now_china
 import json
 import io
@@ -86,6 +87,40 @@ def get_requirement_documents(project_id):
             'success': True,
             'documents': [doc.to_dict() for doc in documents]
         })
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@requirements_bp.route('/projects/<int:project_id>/requirement-trend', methods=['GET'])
+@jwt_required()
+def get_requirement_trend(project_id):
+    """获取项目需求新增趋势（按天统计）"""
+    try:
+        user_id = get_current_user_id()
+        if not check_project_permission(project_id, user_id):
+            return jsonify({'error': '无权访问该项目'}), 403
+
+        days = request.args.get('days', 30, type=int)
+        days = max(1, min(days or 30, 365))
+        start_dt = datetime.utcnow() - timedelta(days=days - 1)
+
+        rows = db.session.query(
+            func.date(RequirementItem.created_at).label('date'),
+            func.count(RequirementItem.id).label('count')
+        ).join(
+            RequirementDocument, RequirementItem.doc_id == RequirementDocument.id
+        ).filter(
+            RequirementDocument.project_id == project_id,
+            RequirementItem.created_at >= start_dt
+        ).group_by(func.date(RequirementItem.created_at)).all()
+
+        counts = {str(row.date): row.count for row in rows}
+        trend_data = []
+        for i in range(days):
+            date_str = (start_dt + timedelta(days=i)).strftime('%Y-%m-%d')
+            trend_data.append({'date': date_str, 'count': counts.get(date_str, 0)})
+
+        return jsonify({'success': True, 'trend_data': trend_data})
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 

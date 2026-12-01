@@ -1,8 +1,9 @@
 import logging
 import logging.handlers
 import os
+import uuid
 from datetime import datetime
-from flask import request, g
+from flask import request, g, jsonify
 import json
 
 class EnhancedLogger:
@@ -117,13 +118,22 @@ class EnhancedLogger:
         
         return logger
     
-    def log_request(self, user_id=None, action=None, details=None, username=None, ip=None, method=None, path=None, status_code=None, duration=None, user_agent=None):
+    def log_request(self, user_id=None, action=None, details=None, username=None, ip=None, method=None, path=None, status_code=None, duration=None, user_agent=None, current_user_id=None, **kwargs):
         """记录HTTP请求日志
         
         支持两种调用方式：
         1. 标准HTTP请求日志：username, ip, method, path, status_code, duration, user_agent
         2. 业务请求日志：user_id, action, details
+        
+        额外关键字参数会被合并到 details 中，避免调用方传参导致异常。
         """
+        # 兼容 current_user_id 参数
+        if current_user_id is not None and user_id is None:
+            user_id = current_user_id
+        if kwargs:
+            extra_details = {k: v for k, v in kwargs.items() if v is not None}
+            if extra_details:
+                details = f"{details} {extra_details}" if details else extra_details
         # 如果是标准HTTP请求日志格式
         if username is not None or ip is not None or method is not None:
             extra = {
@@ -225,11 +235,16 @@ class EnhancedLogger:
             # 使用简单的消息格式，避免格式化字段错误
             logger.info(f"Performance: {operation} - {duration}ms - Memory: {memory_usage}MB - DB Queries: {db_queries}")
     
-    def log_business(self, operation, user_id=None, project_id=None, details=None, level='info', current_user_id=None):
+    def log_business(self, operation, user_id=None, project_id=None, details=None, level='info', current_user_id=None, **kwargs):
         """记录业务逻辑日志"""
         # 兼容 current_user_id 参数
         if current_user_id is not None and user_id is None:
             user_id = current_user_id
+        # 额外关键字参数合并到 details，避免调用方传参导致异常
+        if kwargs:
+            extra_details = {k: v for k, v in kwargs.items() if v is not None}
+            if extra_details:
+                details = f"{details} {extra_details}" if details else extra_details
         
         message = f"{operation}"
         if user_id:

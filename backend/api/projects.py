@@ -696,8 +696,9 @@ def create_project():
 @require_project_permission('project:edit')
 def update_project(project_id):
     log_manager = get_log_manager_safe()
+    current_user_id = get_jwt_identity()
 
-    # 延迟导入权限装饰器    current_user_id = get_jwt_identity()
+    # 延迟导入权限装饰器
     data = request.get_json()
     
     # 记录请求数据，便于调试

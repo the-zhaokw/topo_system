@@ -10,6 +10,16 @@ from datetime import datetime, timedelta
 from utils.time_utils import now_china
 import json
 
+
+def _safe_json_loads(value):
+    """安全解析JSON，解析失败时返回原始字符串"""
+    if value is None:
+        return None
+    try:
+        return json.loads(value)
+    except (TypeError, ValueError):
+        return value
+
 # 统一权限系统
 from utils.permission_unified import (
     require_perm as _require_perm,
@@ -201,7 +211,7 @@ class AuditLogListResource(Resource):
                 'resource_type': log.resource_type,
                 'resource_type_name': RESOURCE_TYPES.get(log.resource_type, log.resource_type),
                 'resource_id': log.resource_id,
-                'details': json.loads(log.details) if log.details else None,
+                'details': _safe_json_loads(log.details) if log.details else None,
                 'ip_address': log.ip_address,
                 'created_at': log.created_at.isoformat() if log.created_at else None
             })

@@ -2000,6 +2000,52 @@ def get_exceptions():
         traceback.print_exc()
         return jsonify({'error': '获取考勤异常失败'}), 500
 
+
+@attendance_bp.route('/exceptions/<int:exception_id>/approve', methods=['POST'])
+@jwt_required()
+@require_permission('attendance:exception_approve')
+def approve_attendance_exception(exception_id):
+    """审批/拒绝考勤异常（action=approve|reject）"""
+    db = get_db()
+    logger = get_logger()
+    User, _, _, _, AttendanceException, _, _, _, _, ApprovalStatus, _ = get_models()
+
+    try:
+        current_user_id = int(get_jwt_identity())
+        current_user = User.query.get(current_user_id)
+        if not current_user:
+            return jsonify({'error': '用户不存在'}), 404
+
+        exception = AttendanceException.query.get(exception_id)
+        if not exception:
+            return jsonify({'error': '考勤异常记录不存在'}), 404
+
+        if exception.status != ApprovalStatus.PENDING.value:
+            return jsonify({'error': f'当前状态为 {exception.status}，不可重复审批'}), 400
+
+        data = request.get_json(silent=True) or {}
+        status = (data.get('status') or 'rejected').lower()
+        action = (data.get('action') or '').lower()
+
+        if action == 'approve' or status in ('approved', 'approve'):
+            exception.status = ApprovalStatus.APPROVED.value
+            message = '考勤异常已通过'
+        elif action == 'reject' or status in ('rejected', 'reject'):
+            exception.status = ApprovalStatus.REJECTED.value
+            message = '考勤异常已拒绝'
+        else:
+            return jsonify({'error': '无效的审批状态'}), 400
+
+        exception.approver_id = current_user_id
+        exception.approved_at = now_china()
+        db.session.commit()
+
+        return jsonify({'message': message, 'status': exception.status})
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"Error approving attendance exception: {str(e)}")
+        return jsonify({'error': '审批考勤异常失败'}), 500
+
 # 获取考勤统计
 @attendance_bp.route('/statistics', methods=['GET'])
 @jwt_required()
@@ -4723,3 +4769,374 @@ def import_attendance_records():
         import traceback
         traceback.print_exc()
         return jsonify({'error': f'导入考勤记录失败：{str(e)}'}), 500
+
+
+# ==================== 请假/加班申请 导出与导入 ====================
+
+def _attendance_excel_response(rows, sheet_name, filename):
+    """将行数据生成 Excel 下载响应"""
+    import pandas as pd
+    from io import BytesIO
+    from flask import send_file, make_response
+
+    df = pd.DataFrame(rows)
+    output = BytesIO()
+    with pd.ExcelWriter(output, engine='openpyxl') as writer:
+        df.to_excel(writer, index=False, sheet_name=sheet_name)
+    output.seek(0)
+
+    response = make_response(send_file(
+        output,
+        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        as_attachment=True,
+        download_name=filename
+    ))
+    origin = request.headers.get('Origin')
+    response.headers['Access-Control-Allow-Origin'] = origin or '*'
+    response.headers['Access-Control-Expose-Headers'] = 'Content-Disposition'
+    return response
+
+
+def _build_user_lookup(User):
+    """构建用户查找表：用户名 / 姓名 -> User"""
+    lookup = {}
+    for user in User.query.all():
+        lookup[str(user.username).strip().lower()] = user
+        full_name = f"{user.last_name or ''}{user.first_name or ''}".strip()
+        if full_name:
+            lookup[full_name] = user
+        full_name_rev = f"{user.first_name or ''}{user.last_name or ''}".strip()
+        if full_name_rev:
+            lookup[full_name_rev] = user
+    return lookup
+
+
+def _parse_row_date(value):
+    """解析 Excel 中的日期值"""
+    if value is None:
+        return None
+    try:
+        import pandas as pd
+        parsed = pd.to_datetime(value, errors='coerce')
+        if pd.isna(parsed):
+            return None
+        return parsed.to_pydatetime()
+    except Exception:
+        return None
+
+
+def _row_get(row, *names):
+    """按候选列名读取单元格值，空值返回 None"""
+    import pandas as pd
+    for name in names:
+        if name in row and not pd.isna(row[name]):
+            return row[name]
+    return None
+
+
+@attendance_bp.route('/records/<int:record_id>', methods=['DELETE'])
+@jwt_required()
+def delete_attendance_record(record_id):
+    """删除考勤记录（管理员或记录本人）"""
+    db = get_db()
+    logger = get_logger()
+    User, AttendanceRecord, *_ = get_models()
+
+    try:
+        current_user_id = int(get_jwt_identity())
+        current_user = User.query.get(current_user_id)
+        record = AttendanceRecord.query.get(record_id)
+        if not record:
+            return jsonify({'error': '考勤记录不存在'}), 404
+        if current_user.role != 'admin' and record.user_id != current_user_id:
+            return jsonify({'error': '无权删除此记录'}), 403
+
+        db.session.delete(record)
+        db.session.commit()
+        return jsonify({'message': '考勤记录删除成功'})
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"Error deleting attendance record: {str(e)}")
+        return jsonify({'error': '删除考勤记录失败'}), 500
+
+
+@attendance_bp.route('/leave-applications/export', methods=['GET'])
+@jwt_required()
+@require_permission('attendance:export')
+def export_leave_applications():
+    """导出请假申请为 Excel"""
+    db = get_db()
+    logger = get_logger()
+    User, _, LeaveApplication, *_ = get_models()
+
+    try:
+        current_user_id = int(get_jwt_identity())
+        current_user = User.query.get(current_user_id)
+        user_id = request.args.get('user_id', type=int)
+        status = request.args.get('status')
+        start_date = request.args.get('start_date')
+        end_date = request.args.get('end_date')
+
+        query = LeaveApplication.query
+        if current_user.role != 'admin':
+            query = query.filter_by(user_id=current_user_id)
+        elif user_id:
+            query = query.filter_by(user_id=user_id)
+        if status:
+            query = query.filter_by(status=status)
+        if start_date:
+            query = query.filter(LeaveApplication.start_date >= _parse_row_date(start_date))
+        if end_date:
+            query = query.filter(LeaveApplication.end_date <= _parse_row_date(end_date))
+
+        applications = query.order_by(LeaveApplication.created_at.desc()).all()
+        status_map = {'pending': '待审批', 'approved': '已通过', 'rejected': '已拒绝', 'cancelled': '已取消'}
+        leave_type_map = {
+            'annual': '年假', 'sick': '病假', 'personal': '事假', 'marriage': '婚假',
+            'maternity': '产假', 'paternity': '陪产假', 'bereavement': '丧假', 'compensatory': '调休', 'other': '其他'
+        }
+
+        rows = []
+        for app in applications:
+            user = app.user
+            approver = app.approver
+            rows.append({
+                '申请编号': app.id,
+                '申请人': (f"{user.last_name or ''}{user.first_name or ''}".strip() or user.username) if user else '',
+                '用户名': user.username if user else '',
+                '部门': user.department if user else '',
+                '请假类型': leave_type_map.get(app.leave_type, app.leave_type),
+                '开始日期': app.start_date.strftime('%Y-%m-%d %H:%M') if app.start_date else '',
+                '结束日期': app.end_date.strftime('%Y-%m-%d %H:%M') if app.end_date else '',
+                '天数': app.days,
+                '请假原因': app.reason,
+                '状态': status_map.get(app.status, app.status),
+                '审批人': (f"{approver.last_name or ''}{approver.first_name or ''}".strip() or approver.username) if approver else '',
+                '审批意见': app.approval_comment or '',
+                '审批时间': app.approved_at.strftime('%Y-%m-%d %H:%M') if app.approved_at else '',
+                '创建时间': app.created_at.strftime('%Y-%m-%d %H:%M') if app.created_at else ''
+            })
+
+        filename = f'请假申请_{datetime.now().strftime("%Y-%m-%d")}.xlsx'
+        return _attendance_excel_response(rows, '请假申请', filename)
+    except Exception as e:
+        logger.error(f"Error exporting leave applications: {str(e)}")
+        return jsonify({'error': '导出请假申请失败'}), 500
+
+
+@attendance_bp.route('/leave-applications/import', methods=['POST'])
+@jwt_required()
+@require_permission('attendance:export')
+def import_leave_applications():
+    """从 Excel 导入请假申请"""
+    import pandas as pd
+    db = get_db()
+    logger = get_logger()
+    User, _, LeaveApplication, *_ = get_models()
+
+    try:
+        if 'file' not in request.files:
+            return jsonify({'error': '请上传 Excel 文件'}), 400
+        file = request.files['file']
+        if not file.filename or not file.filename.lower().endswith(('.xlsx', '.xls')):
+            return jsonify({'error': '仅支持 .xlsx/.xls 格式'}), 400
+
+        df = pd.read_excel(file)
+        if df.empty:
+            return jsonify({'error': 'Excel 中没有数据'}), 400
+
+        status_map = {'待审批': 'pending', '已通过': 'approved', '已拒绝': 'rejected', '已取消': 'cancelled'}
+        leave_type_map = {
+            '年假': 'annual', '病假': 'sick', '事假': 'personal', '婚假': 'marriage',
+            '产假': 'maternity', '陪产假': 'paternity', '丧假': 'bereavement', '调休': 'compensatory', '其他': 'other'
+        }
+        user_lookup = _build_user_lookup(User)
+        current_user_id = int(get_jwt_identity())
+
+        imported, errors = 0, []
+        for index, row in df.iterrows():
+            try:
+                applicant = _row_get(row, '用户名', 'username', '申请人', '姓名')
+                user = user_lookup.get(str(applicant).strip().lower()) if applicant else User.query.get(current_user_id)
+                if not user:
+                    errors.append(f'第{index + 2}行: 未找到申请人 {applicant}')
+                    continue
+
+                start = _parse_row_date(_row_get(row, '开始日期', 'start_date'))
+                end = _parse_row_date(_row_get(row, '结束日期', 'end_date'))
+                reason = _row_get(row, '请假原因', 'reason')
+                if not start or not end or not reason:
+                    errors.append(f'第{index + 2}行: 开始日期、结束日期、请假原因为必填')
+                    continue
+
+                raw_type = str(_row_get(row, '请假类型', 'leave_type') or 'other')
+                leave_type = leave_type_map.get(raw_type, raw_type)
+
+                days = _row_get(row, '天数', 'days')
+                if days in (None, ''):
+                    days = max((end - start).days + 1, 1)
+
+                raw_status = str(_row_get(row, '状态', 'status') or 'pending')
+                status = status_map.get(raw_status, raw_status)
+
+                db.session.add(LeaveApplication(
+                    user_id=user.id,
+                    start_date=start,
+                    end_date=end,
+                    leave_type=leave_type,
+                    days=float(days),
+                    reason=str(reason),
+                    status=status,
+                    approval_comment=_row_get(row, '审批意见', 'approval_comment'),
+                    created_at=datetime.utcnow()
+                ))
+                imported += 1
+            except Exception as row_err:
+                errors.append(f'第{index + 2}行: {str(row_err)}')
+
+        db.session.commit()
+        return jsonify({
+            'message': f'导入完成：成功 {imported} 条',
+            'imported': imported,
+            'errors': errors[:50]
+        })
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"Error importing leave applications: {str(e)}")
+        return jsonify({'error': f'导入请假申请失败：{str(e)}'}), 500
+
+
+@attendance_bp.route('/overtime-applications/export', methods=['GET'])
+@jwt_required()
+@require_permission('attendance:export')
+def export_overtime_applications():
+    """导出加班申请为 Excel"""
+    db = get_db()
+    logger = get_logger()
+    User, _, _, OvertimeApplication, *_ = get_models()
+
+    try:
+        current_user_id = int(get_jwt_identity())
+        current_user = User.query.get(current_user_id)
+        user_id = request.args.get('user_id', type=int)
+        status = request.args.get('status')
+        start_date = request.args.get('start_date')
+        end_date = request.args.get('end_date')
+
+        query = OvertimeApplication.query
+        if current_user.role != 'admin':
+            query = query.filter_by(user_id=current_user_id)
+        elif user_id:
+            query = query.filter_by(user_id=user_id)
+        if status:
+            query = query.filter_by(status=status)
+        if start_date:
+            query = query.filter(OvertimeApplication.date >= _parse_row_date(start_date))
+        if end_date:
+            query = query.filter(OvertimeApplication.date <= _parse_row_date(end_date))
+
+        applications = query.order_by(OvertimeApplication.created_at.desc()).all()
+        status_map = {'pending': '待审批', 'approved': '已通过', 'rejected': '已拒绝', 'cancelled': '已取消'}
+        compensation_map = {'pay': '加班费', 'leave': '调休'}
+
+        rows = []
+        for app in applications:
+            user = app.user
+            approver = app.approver
+            rows.append({
+                '申请编号': app.id,
+                '申请人': (f"{user.last_name or ''}{user.first_name or ''}".strip() or user.username) if user else '',
+                '用户名': user.username if user else '',
+                '部门': user.department if user else '',
+                '加班日期': app.date.strftime('%Y-%m-%d') if app.date else '',
+                '开始时间': app.start_time,
+                '结束时间': app.end_time,
+                '加班原因': app.reason,
+                '补偿方式': compensation_map.get(app.compensation_type, app.compensation_type),
+                '状态': status_map.get(app.status, app.status),
+                '审批人': (f"{approver.last_name or ''}{approver.first_name or ''}".strip() or approver.username) if approver else '',
+                '拒绝原因': app.rejection_reason or '',
+                '审批时间': app.approved_at.strftime('%Y-%m-%d %H:%M') if app.approved_at else '',
+                '创建时间': app.created_at.strftime('%Y-%m-%d %H:%M') if app.created_at else ''
+            })
+
+        filename = f'加班申请_{datetime.now().strftime("%Y-%m-%d")}.xlsx'
+        return _attendance_excel_response(rows, '加班申请', filename)
+    except Exception as e:
+        logger.error(f"Error exporting overtime applications: {str(e)}")
+        return jsonify({'error': '导出加班申请失败'}), 500
+
+
+@attendance_bp.route('/overtime-applications/import', methods=['POST'])
+@jwt_required()
+@require_permission('attendance:export')
+def import_overtime_applications():
+    """从 Excel 导入加班申请"""
+    import pandas as pd
+    db = get_db()
+    logger = get_logger()
+    User, _, _, OvertimeApplication, *_ = get_models()
+
+    try:
+        if 'file' not in request.files:
+            return jsonify({'error': '请上传 Excel 文件'}), 400
+        file = request.files['file']
+        if not file.filename or not file.filename.lower().endswith(('.xlsx', '.xls')):
+            return jsonify({'error': '仅支持 .xlsx/.xls 格式'}), 400
+
+        df = pd.read_excel(file)
+        if df.empty:
+            return jsonify({'error': 'Excel 中没有数据'}), 400
+
+        status_map = {'待审批': 'pending', '已通过': 'approved', '已拒绝': 'rejected', '已取消': 'cancelled'}
+        compensation_map = {'加班费': 'pay', '调休': 'leave'}
+        user_lookup = _build_user_lookup(User)
+        current_user_id = int(get_jwt_identity())
+
+        imported, errors = 0, []
+        for index, row in df.iterrows():
+            try:
+                applicant = _row_get(row, '用户名', 'username', '申请人', '姓名')
+                user = user_lookup.get(str(applicant).strip().lower()) if applicant else User.query.get(current_user_id)
+                if not user:
+                    errors.append(f'第{index + 2}行: 未找到申请人 {applicant}')
+                    continue
+
+                overtime_date = _parse_row_date(_row_get(row, '加班日期', 'date'))
+                start_time = _row_get(row, '开始时间', 'start_time')
+                end_time = _row_get(row, '结束时间', 'end_time')
+                reason = _row_get(row, '加班原因', 'reason')
+                if not overtime_date or not start_time or not end_time or not reason:
+                    errors.append(f'第{index + 2}行: 加班日期、开始时间、结束时间、加班原因为必填')
+                    continue
+
+                raw_comp = str(_row_get(row, '补偿方式', 'compensation_type') or 'leave')
+                compensation_type = compensation_map.get(raw_comp, raw_comp)
+                raw_status = str(_row_get(row, '状态', 'status') or 'pending')
+                status = status_map.get(raw_status, raw_status)
+
+                db.session.add(OvertimeApplication(
+                    user_id=user.id,
+                    date=overtime_date,
+                    start_time=str(start_time)[:5],
+                    end_time=str(end_time)[:5],
+                    reason=str(reason),
+                    compensation_type=compensation_type,
+                    status=status,
+                    rejection_reason=_row_get(row, '拒绝原因', 'rejection_reason'),
+                    created_at=datetime.utcnow()
+                ))
+                imported += 1
+            except Exception as row_err:
+                errors.append(f'第{index + 2}行: {str(row_err)}')
+
+        db.session.commit()
+        return jsonify({
+            'message': f'导入完成：成功 {imported} 条',
+            'imported': imported,
+            'errors': errors[:50]
+        })
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"Error importing overtime applications: {str(e)}")
+        return jsonify({'error': f'导入加班申请失败：{str(e)}'}), 500

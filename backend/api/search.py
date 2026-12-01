@@ -18,6 +18,7 @@ class GlobalSearchResource(Resource):
     
     def get(self):
         """跨资源类型搜索"""
+        from enhanced_app import db, Bug, Project, User, Material, Contract
         
         # 查询参数
         keyword = request.args.get('q', '').strip()
@@ -114,7 +115,7 @@ class GlobalSearchResource(Resource):
                     or_(
                         Material.name.ilike(f'%{keyword}%'),
                         Material.code.ilike(f'%{keyword}%'),
-                        Material.specification.ilike(f'%{keyword}%')
+                        Material.spec.ilike(f'%{keyword}%')
                     )
                 )
                 materials = material_query.limit(10).all()
@@ -124,7 +125,7 @@ class GlobalSearchResource(Resource):
                         'id': material.id,
                         'title': material.name,
                         'code': material.code,
-                        'specification': material.specification,
+                        'specification': material.spec,
                         'category': material.category,
                         'url': f'/materials/{material.id}',
                         'created_at': material.created_at.isoformat() if material.created_at else None

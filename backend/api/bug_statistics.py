@@ -975,7 +975,7 @@ def get_kpi_metrics():
     all_bugs = query.all()
     total_bugs = len(all_bugs)
     
-    resolved_statuses = [BugStatus.RESOLVED, BugStatus.VERIFIED, BugStatus.CLOSED]
+    resolved_statuses = [BugStatus.RESOLVED.value, BugStatus.VERIFIED.value, BugStatus.CLOSED.value]
     resolved_bugs = sum(1 for bug in all_bugs if bug.status in resolved_statuses)
     unresolved_bugs = total_bugs - resolved_bugs
     
@@ -1009,7 +1009,7 @@ def get_kpi_metrics():
     
     new_in_period = query.filter(
         Bug.created_at >= datetime.fromisoformat(period_start)
-    ).count() if start_date else all_bugs
+    ).count() if start_date else total_bugs
     
     return jsonify({
         'total_bugs': total_bugs,

@@ -211,7 +211,7 @@ class PerformanceMetricsResource(Resource):
     
     def get(self):
         """获取系统性能指标"""
-        from enhanced_app import User, db
+        from enhanced_app import User, Bug, Project, db
         from sqlalchemy import func
         
         # 权限检查
@@ -229,7 +229,7 @@ class PerformanceMetricsResource(Resource):
             metrics['database'] = {
                 'bugs': db.session.query(func.count(Bug.id)).scalar(),
                 'projects': db.session.query(func.count(Project.id)).scalar(),
-                'users': db.session.query(func.count(UserModel.id)).scalar(),
+                'users': db.session.query(func.count(User.id)).scalar(),
                 'tasks': 0
             }
         except Exception as e:

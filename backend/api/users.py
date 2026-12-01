@@ -593,6 +593,7 @@ def update_user_activity(user_id):
 def create_user():
     # 延迟导入数据库模型
     db, User, UserRole, create_audit_log = get_db_and_models()
+    from enhanced_app import Position
     
     data = request.get_json()
     

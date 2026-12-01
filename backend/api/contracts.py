@@ -445,7 +445,7 @@ class ContractClauseResource(Resource):
         'delete': [require_contract_perm('contract:delete')],
     }
     
-    def get(self, contract_id):
+    def post(self, contract_id):
         db = get_db()
         app = get_app()
         db, Contract, ContractClause, _, _, _, _, _, _ = get_contract_models()

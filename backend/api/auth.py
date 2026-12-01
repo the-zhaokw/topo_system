@@ -23,6 +23,24 @@ def internal_error(error):
 
 @auth_bp.errorhandler(Exception)
 def handle_exception(error):
+    # JWT 认证异常应返回 401，而不是被包装成 500
+    from flask_jwt_extended.exceptions import JWTExtendedException
+    if isinstance(error, JWTExtendedException):
+        return jsonify({
+            'success': False,
+            'error': str(error) or '未提供有效的认证信息',
+            'code': 'UNAUTHORIZED'
+        }), 401
+
+    # 其他 HTTP 异常（404/405 等）保留原始状态码
+    from werkzeug.exceptions import HTTPException
+    if isinstance(error, HTTPException):
+        return jsonify({
+            'success': False,
+            'error': error.description,
+            'code': (error.name or 'HTTP_ERROR').upper().replace(' ', '_')
+        }), error.code or 500
+
     logger.error(f"Auth unhandled exception: {error}\n{traceback.format_exc()}")
     return jsonify({
         'success': False,
@@ -586,6 +604,67 @@ def update_profile():
             db.session.rollback()
             logger.error(f"更新个人资料时发生异常: {str(e)}", exc_info=True)
             return jsonify({'error': f'更新失败: {str(e)}'}), 500
+
+# 修改密码
+@auth_bp.route('/change-password', methods=['PUT'])
+@jwt_required()
+def change_password():
+    """修改当前登录用户的密码"""
+    User, UserRole = get_models()
+    db = get_db()
+    current_user_id = get_jwt_identity()
+
+    data = request.get_json(silent=True) or {}
+    current_password = data.get('current_password') or data.get('old_password')
+    new_password = data.get('new_password')
+
+    if not current_password or not new_password:
+        return jsonify({
+            'success': False,
+            'error': '当前密码和新密码为必填项',
+            'code': 'VALIDATION_ERROR'
+        }), 400
+
+    if len(new_password) < 6:
+        return jsonify({
+            'success': False,
+            'error': '新密码长度不能少于6位',
+            'code': 'VALIDATION_ERROR'
+        }), 400
+
+    user = User.query.get(int(current_user_id))
+    if not user:
+        return jsonify({'success': False, 'error': '用户不存在', 'code': 'USER_NOT_FOUND'}), 404
+
+    if not user.check_password(current_password):
+        return jsonify({
+            'success': False,
+            'error': '当前密码不正确',
+            'code': 'AUTHENTICATION_ERROR'
+        }), 400
+
+    try:
+        user.set_password(new_password)
+        db.session.commit()
+
+        try:
+            create_audit_log = get_create_audit_log()
+            create_audit_log(
+                user_id=user.id,
+                action='change_password',
+                resource_type='user',
+                resource_id=user.id,
+                details='用户修改密码',
+                request=request
+            )
+        except Exception as log_err:
+            logger.warning(f"创建审计日志失败（忽略继续）: {log_err}")
+
+        return jsonify({'success': True, 'message': '密码修改成功'}), 200
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"修改密码失败: {str(e)}\n{traceback.format_exc()}")
+        return jsonify({'success': False, 'error': '修改密码失败', 'code': 'INTERNAL_ERROR'}), 500
 
 # 用户登出
 @auth_bp.route('/logout', methods=['POST'])

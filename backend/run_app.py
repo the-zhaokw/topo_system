@@ -348,7 +348,8 @@ def ensure_columns():
         'test_results': test_results_columns,
         'test_case_requirement_links': test_case_requirement_links_columns,
         'project_logs': project_logs_columns,
-        'overtime_applications': overtime_applications_columns
+        'overtime_applications': overtime_applications_columns,
+        'inventory_transactions': {'remarks': 'TEXT'}
     }
     
     # 添加缺失的列

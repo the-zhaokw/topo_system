@@ -186,6 +186,7 @@ class UserRole(enum.Enum):
     USER = "user"
     HR = "hr"
     DEPARTMENT_MANAGER = "department_manager"
+    DIVISION_LEADER = "division_leader"
 
     @classmethod
     def _missing_(cls, value):
@@ -1868,6 +1869,7 @@ class InventoryTransaction(db.Model):
     unit_cost = Column(Float, default=0.0)  # 单位成本
     total_cost = Column(Float, default=0.0)  # 总成本
     status = Column(String(20), default='completed')  # 交易状态
+    remarks = Column(Text)  # 备注
     created_by = Column(Integer, ForeignKey('users.id'))  # 创建人ID
     created_at = Column(DateTime, default=datetime.utcnow)  # 创建时间
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)  # 更新时间
@@ -1892,6 +1894,7 @@ class InventoryTransaction(db.Model):
             'unit_cost': self.unit_cost,
             'total_cost': self.total_cost,
             'status': self.status,
+            'remarks': self.remarks,
             'created_by': self.created_by,
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'updated_at': self.updated_at.isoformat() if self.updated_at else None
@@ -4157,6 +4160,19 @@ def migrate_database():
                     db.session.rollback()
                     logger.warning(f"添加列 days 失败（可能已存在）: {str(e)}")
         
+        # 检查 inventory_transactions 表 - 添加缺失的 remarks 列
+        if inspector.has_table('inventory_transactions'):
+            existing_columns = [col['name'] for col in inspector.get_columns('inventory_transactions')]
+
+            if 'remarks' not in existing_columns:
+                try:
+                    db.session.execute(db.text("ALTER TABLE inventory_transactions ADD COLUMN remarks TEXT"))
+                    db.session.commit()
+                    logger.info("数据库迁移成功：已添加缺失列 remarks 到 inventory_transactions 表")
+                except Exception as e:
+                    db.session.rollback()
+                    logger.warning(f"添加列 remarks 失败（可能已存在）: {str(e)}")
+
         # 迁移部门和职位数据到新表
         if inspector.has_table('users') and inspector.has_table('departments'):
             try:

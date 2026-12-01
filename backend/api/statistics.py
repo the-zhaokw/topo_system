@@ -317,17 +317,17 @@ def get_bug_statistics():
         bugs = query.all()
         
         for bug in bugs:
-            status_counts[bug.status.value] += 1
+            status_counts[get_enum_value(bug.status)] += 1
         
         # 严重程度分布统计
         severity_counts = defaultdict(int)
         for bug in bugs:
-            severity_counts[bug.severity.value] += 1
+            severity_counts[get_enum_value(bug.severity)] += 1
         
         # 优先级分布统计
         priority_counts = defaultdict(int)
         for bug in bugs:
-            priority_counts[bug.priority.value] += 1
+            priority_counts[get_enum_value(bug.priority)] += 1
         
         # 缺陷解决率统计
         total_bugs = len(bugs)
@@ -607,7 +607,7 @@ def get_global_overview():
                 today_new_bugs=today_new_bugs,
                 today_closed_bugs=today_closed_bugs,
                 reopen_rate=reopen_rate,
-                total_projects=len(projects)
+                total_projects=len(project_ids)
             )
         except Exception as e:
             log_manager.log_error(f"记录业务操作日志失败: {str(e)}")
@@ -1384,6 +1384,11 @@ def get_project_statistics(project_id):
         
         bug_resolution_rate = round((resolved_bugs / total_bugs * 100) if total_bugs > 0 else 0, 1)
         
+        # 项目任务统计（当前系统未提供项目任务模型，暂以 0 返回）
+        total_tasks = 0
+        completed_tasks = 0
+        task_completion_rate = 0.0
+        
         # 获取项目成员工作量统计
         members = ProjectMember.query.filter_by(project_id=project_id).all()
         member_stats = []
@@ -2132,15 +2137,15 @@ def export_chart_data():
         status_distribution = defaultdict(int)
         bugs = Bug.query.filter(Bug.project_id.in_(project_ids)).all()
         for bug in bugs:
-            status_distribution[bug.status.value] += 1
+            status_distribution[get_enum_value(bug.status)] += 1
         
         priority_distribution = defaultdict(int)
         for bug in bugs:
-            priority_distribution[bug.priority.value] += 1
+            priority_distribution[get_enum_value(bug.priority)] += 1
         
         severity_distribution = defaultdict(int)
         for bug in bugs:
-            severity_distribution[bug.severity.value] += 1
+            severity_distribution[get_enum_value(bug.severity)] += 1
         
         trend_data = []
         for i in range(date_range):
@@ -2177,11 +2182,11 @@ def export_chart_data():
         status_distribution = defaultdict(int)
         tasks = []
         for task in tasks:
-            status_distribution[task.status.value] += 1
+            status_distribution[get_enum_value(task.status)] += 1
         
         priority_distribution = defaultdict(int)
         for task in tasks:
-            priority_distribution[task.priority.value] += 1
+            priority_distribution[get_enum_value(task.priority)] += 1
         
         chart_data = {
             'status_distribution': dict(status_distribution),

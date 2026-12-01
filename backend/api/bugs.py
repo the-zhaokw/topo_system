@@ -487,6 +487,7 @@ def create_bug():
             try:
                 import threading
                 def send_resolver_email_async():
+                    logger = logging.getLogger(__name__)
                     try:
                         resolver_user = User.query.get(resolved_by)
                         if resolver_user:

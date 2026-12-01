@@ -12,10 +12,15 @@ import pandas as pd
 import io
 import csv
 import json
+import uuid
 import logging
 
 logger = logging.getLogger(__name__)
 data_bp = Blueprint('data', __name__, url_prefix='/data')
+
+# 导入/导出任务状态记录（进程内）
+import_tasks = {}
+export_tasks = {}
 
 # 允许的导入文件类型
 ALLOWED_EXTENSIONS = {'xlsx', 'xls', 'csv'}
@@ -176,6 +181,10 @@ def import_data():
         template_id = request.form.get('template_id')
         if not template_id:
             return jsonify({'success': False, 'error': '请选择导入模板'}), 400
+
+        # 创建导入任务记录
+        task_id = str(uuid.uuid4())
+        import_tasks[task_id] = {'status': 'processing', 'result': None}
         
         # 读取文件
         filename = file.filename.lower()
@@ -454,6 +463,10 @@ def export_data():
         export_type = data.get('type')  # projects, bugs, tasks, users, materials
         format_type = data.get('format', 'excel')  # excel, csv, json
         filters = data.get('filters', {})
+
+        # 创建导出任务记录
+        task_id = str(uuid.uuid4())
+        export_tasks[task_id] = {'status': 'processing', 'result': None}
         
         # 执行导出
         if export_type == 'projects':
