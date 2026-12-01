@@ -57,6 +57,14 @@ ISSUE_SEVERITY = [
 ]
 ISSUE_SLA_HOURS = {'critical': 4, 'high': 24, 'medium': 72, 'low': 168}
 
+# 卡片可关联的业务对象类型
+LINK_TYPES = [
+    {'value': 'requirement', 'label': '需求条目'},
+    {'value': 'bug', 'label': 'Bug'},
+    {'value': 'test_case', 'label': '测试用例'},
+]
+LINK_TYPE_VALUES = {t['value'] for t in LINK_TYPES}
+
 # 老列名 -> 新列名 的兼容映射（数据迁移用）
 LEGACY_COLUMN_MAP = {
     'recent_req_1': 'long_term_req',
@@ -160,17 +168,39 @@ def _serialize_item(item, user_dict=None):
         'resolved_at': item.resolved_at.isoformat() if item.resolved_at else None,
         'is_pinned': bool(item.is_pinned),
         'tags': tags,
+        'content': item.content or '',
+        'completed_at': item.completed_at.isoformat() if item.completed_at else None,
     }
 
 
-def _check_project_access(project_id, user_id, user_role):
-    """校验用户对项目有访问权限"""
-    _, _, Project, ProjectMember = get_models()
+def _is_admin_user(user):
+    """是否为管理员（兼容 role=admin、is_admin、职位管理员）。"""
+    if not user:
+        return False
+    if getattr(user, 'role', None) == 'admin':
+        return True
+    try:
+        return bool(user.is_system_admin())
+    except Exception:
+        return False
+
+
+def _check_project_access(project_id, user_id, user_role=None):
+    """校验用户对项目有访问权限。
+
+    放行顺序：系统/职位管理员 -> 项目负责人/经理 -> 项目成员。
+    """
+    _, User, Project, ProjectMember = get_models()
     project = Project.query.get(project_id)
     if not project:
         return None, (jsonify({'success': False, 'error': '项目不存在', 'code': 'NOT_FOUND'}), 404)
-    if user_role == 'admin':
+
+    user = User.query.get(user_id)
+    if _is_admin_user(user) or user_role == 'admin':
         return project, None
+    if project.owner_id == user_id or project.manager_id == user_id:
+        return project, None
+
     member = ProjectMember.query.filter_by(project_id=project_id, user_id=user_id).first()
     if not member:
         return None, (jsonify({'success': False, 'error': '无权限访问此项目', 'code': 'FORBIDDEN'}), 403)
@@ -295,6 +325,8 @@ def create_item():
         resolved_at=None,
         is_pinned=1 if data.get('is_pinned') else 0,
         tags=_json_dumps_safe(data.get('tags')),
+        content=data.get('content') or None,
+        completed_at=now_china().replace(tzinfo=None) if column == 'completed' else None,
     )
     db.session.add(item)
     db.session.commit()
@@ -330,7 +362,13 @@ def update_item(item_id):
         new_col = data.get('column')
         if new_col not in COLUMN_KEYS:
             return jsonify({'success': False, 'error': f'不支持的列: {new_col}'}), 400
+        old_col = item.column
         item.column = new_col
+        # 进入/离开“已完成”列时维护完成时间，用于周期时间与吞吐量统计
+        if new_col == 'completed' and old_col != 'completed':
+            item.completed_at = now_china().replace(tzinfo=None)
+        elif new_col != 'completed':
+            item.completed_at = None
     if 'status' in data:
         item.status = data.get('status') or None
     if 'status_color' in data:
@@ -362,6 +400,8 @@ def update_item(item_id):
         item.is_pinned = 1 if data.get('is_pinned') else 0
     if 'tags' in data:
         item.tags = _json_dumps_safe(data.get('tags'))
+    if 'content' in data:
+        item.content = data.get('content') or None
 
     item.updated_at = now_china()
     db.session.commit()
@@ -399,7 +439,12 @@ def batch_sort():
         if err:
             continue
         if 'column' in m and m['column'] in COLUMN_KEYS:
+            old_col = item.column
             item.column = m['column']
+            if item.column == 'completed' and old_col != 'completed':
+                item.completed_at = now_china().replace(tzinfo=None)
+            elif item.column != 'completed':
+                item.completed_at = None
         if 'sort_order' in m:
             try:
                 item.sort_order = int(m['sort_order'] or 0)
@@ -479,6 +524,7 @@ def delete_item(item_id):
 RDKanbanItem = None
 RDKanbanComment = None
 RDKanbanAttachment = None
+RDKanbanItemLink = None
 
 # 附件存储目录
 RD_ATTACHMENT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'uploads', 'rd_kanban')
@@ -487,9 +533,12 @@ os.makedirs(RD_ATTACHMENT_DIR, exist_ok=True)
 
 def _get_models():
     """惰性获取 RD Kanban 全部模型类"""
-    global RDKanbanItem, RDKanbanComment, RDKanbanAttachment
+    global RDKanbanItem, RDKanbanComment, RDKanbanAttachment, RDKanbanItemLink
     import enhanced_app
-    from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Text, BigInteger
+    from sqlalchemy import (
+        Column, Integer, String, DateTime, ForeignKey, Text, BigInteger,
+        UniqueConstraint,
+    )
     from enhanced_app import db
 
     if RDKanbanItem is None:
@@ -515,6 +564,8 @@ def _get_models():
             is_pinned = Column(Integer, default=0, nullable=False)
             # 通用
             tags = Column(Text, nullable=True)  # JSON 数组字符串
+            content = Column(Text, nullable=True)  # 卡片正文（Markdown），周报卡片使用
+            completed_at = Column(DateTime, nullable=True)  # 进入“已完成”列的时间
 
             def __repr__(self):
                 return f'<RDKanbanItem {self.id} {self.column} {self.title[:20]}>'
@@ -560,12 +611,58 @@ def _get_models():
         enhanced_app.RDKanbanAttachment = RDKanbanAttachment
         RDKanbanAttachment = RDKanbanAttachment
 
+    if RDKanbanItemLink is None:
+        class RDKanbanItemLink(db.Model):
+            """看板卡片与需求条目/Bug/测试用例的关联"""
+            __tablename__ = 'rd_kanban_item_links'
+            __table_args__ = (
+                UniqueConstraint('item_id', 'link_type', 'target_id',
+                                 name='uq_rd_kanban_item_link'),
+            )
+            id = Column(Integer, primary_key=True, autoincrement=True)
+            item_id = Column(Integer, ForeignKey('rd_kanban_items.id', ondelete='CASCADE'),
+                             nullable=False, index=True)
+            link_type = Column(String(30), nullable=False, index=True)
+            target_id = Column(Integer, nullable=False)
+            target_title = Column(String(500), nullable=True)
+            target_identifier = Column(String(100), nullable=True)
+            created_by = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+            created_at = Column(DateTime, default=now_china, nullable=False)
+
+            def __repr__(self):
+                return f'<RDKanbanItemLink {self.id} {self.link_type}:{self.target_id}>'
+
+        enhanced_app.RDKanbanItemLink = RDKanbanItemLink
+        RDKanbanItemLink = RDKanbanItemLink
+
     try:
         db.create_all()
+        _ensure_rd_kanban_columns(db)
     except Exception as e:
         print(f'Create rd_kanban tables error: {e}')
 
     return enhanced_app.RDKanbanItem, enhanced_app.RDKanbanComment, enhanced_app.RDKanbanAttachment
+
+
+def _ensure_rd_kanban_columns(db):
+    """为已存在的 rd_kanban_items 表补充新增列（SQLite 迁移）。"""
+    from sqlalchemy import text
+    try:
+        rows = db.session.execute(text('PRAGMA table_info(rd_kanban_items)')).fetchall()
+        columns = {row[1] for row in rows}
+        if 'content' not in columns:
+            db.session.execute(text('ALTER TABLE rd_kanban_items ADD COLUMN content TEXT'))
+        if 'completed_at' not in columns:
+            db.session.execute(text('ALTER TABLE rd_kanban_items ADD COLUMN completed_at DATETIME'))
+        db.session.commit()
+    except Exception as e:
+        db.session.rollback()
+        print(f'[rd_kanban] 补充列失败: {e}')
+
+
+def _get_link_model():
+    _get_models()
+    return RDKanbanItemLink
 
 
 def _get_model():
@@ -587,6 +684,13 @@ def _json_dumps_safe(value):
         return _json.dumps(value, ensure_ascii=False)
     except Exception:
         return None
+
+
+def _naive_datetime(value):
+    """统一成 naive datetime，避免 SQLite 读出的 naive 与内存中的 aware 混比。"""
+    if value is not None and getattr(value, 'tzinfo', None) is not None:
+        return value.replace(tzinfo=None)
+    return value
 
 
 def _parse_iso(value):
@@ -611,19 +715,10 @@ def _get_item_or_404(item_id):
     return Item.query.get(item_id)
 
 
-def _check_item_access(item, user_id, user_role):
-    import enhanced_app
-    Project = enhanced_app.Project
-    ProjectMember = enhanced_app.ProjectMember
-    project = Project.query.get(item.project_id)
-    if not project:
-        return jsonify({'success': False, 'error': '项目不存在'}), 404
-    if user_role == 'admin':
-        return None
-    member = ProjectMember.query.filter_by(project_id=item.project_id, user_id=user_id).first()
-    if not member:
-        return jsonify({'success': False, 'error': '无权限访问此卡片'}), 403
-    return None
+def _check_item_access(item, user_id, user_role=None):
+    """卡片权限统一走项目权限校验。"""
+    _, err = _check_project_access(item.project_id, user_id, user_role)
+    return err
 
 
 def _serialize_comment(c, user_dict=None):
@@ -768,7 +863,7 @@ def update_comment(comment_id):
     current_user_id = int(get_jwt_identity())
     current_user = User.query.get(current_user_id)
     # 权限：管理员或作者本人
-    if current_user.role != 'admin' and comment.user_id != current_user_id:
+    if not _is_admin_user(current_user) and comment.user_id != current_user_id:
         return jsonify({'success': False, 'error': '无权编辑此评论'}), 403
     comment.content = new_content
     comment.updated_at = now_china()
@@ -788,7 +883,7 @@ def delete_comment(comment_id):
     User = enhanced_app.User
     current_user_id = int(get_jwt_identity())
     current_user = User.query.get(current_user_id)
-    if current_user.role != 'admin' and comment.user_id != current_user_id:
+    if not _is_admin_user(current_user) and comment.user_id != current_user_id:
         return jsonify({'success': False, 'error': '无权删除此评论'}), 403
     item_id = comment.item_id
     db = get_db()
@@ -1036,7 +1131,7 @@ def delete_attachment(att_id):
     err = _check_item_access(parent_item, current_user_id, current_user.role)
     if err:
         return err
-    if current_user.role != 'admin' and att.uploaded_by != current_user_id:
+    if not _is_admin_user(current_user) and att.uploaded_by != current_user_id:
         return jsonify({'success': False, 'error': '无权删除此附件'}), 403
     # 物理删除
     try:
@@ -1076,11 +1171,16 @@ def get_card_detail(item_id):
     user_ids.add(item.created_by)
     users = User.query.filter(User.id.in_(user_ids)).all() if user_ids else []
     user_dict = {u.id: u for u in users}
+
+    Link = _get_link_model()
+    links = Link.query.filter_by(item_id=item_id).order_by(Link.created_at.asc()).all()
     return jsonify({
         'success': True,
         'item': _serialize_item(item, user_dict),
         'comments': [_serialize_comment(c, user_dict) for c in comments],
         'attachments': [_serialize_attachment(a, user_dict) for a in atts],
+        'links': [_serialize_link(link) for link in links],
+        'link_types': LINK_TYPES,
     })
 
 
@@ -1154,6 +1254,37 @@ def get_project_stats(project_id):
     ]
     assignee_list.sort(key=lambda x: -x['count'])
 
+    # ---- 研发度量：WIP / 周期时间 / 吞吐量 ----
+    now_naive = now_china().replace(tzinfo=None)
+    wip = by_column.get('in_progress', 0) + by_column.get('pending_test', 0)
+    completed_items = [it for it in items if it.column == 'completed']
+    cycle_hours = []
+    throughput_map = {}
+    for it in completed_items:
+        created_at = _naive_datetime(it.created_at)
+        done_at = _naive_datetime(it.completed_at) or _naive_datetime(it.updated_at)
+        if done_at and created_at:
+            cycle_hours.append((done_at - created_at).total_seconds() / 3600)
+        if done_at:
+            week_start = (done_at - timedelta(days=done_at.weekday())).date()
+            throughput_map[week_start] = throughput_map.get(week_start, 0) + 1
+
+    today = now_naive.date()
+    this_week_start = today - timedelta(days=today.weekday())
+    throughput = []
+    for i in range(7, -1, -1):
+        week_start = this_week_start - timedelta(weeks=i)
+        throughput.append({
+            'week_start': week_start.isoformat(),
+            'count': throughput_map.get(week_start, 0),
+        })
+    completed_7d = 0
+    for it in completed_items:
+        done_at = _naive_datetime(it.completed_at) or _naive_datetime(it.updated_at)
+        if done_at and (now_naive - done_at).days < 7:
+            completed_7d += 1
+    avg_cycle_hours = round(sum(cycle_hours) / len(cycle_hours), 2) if cycle_hours else 0
+
     return jsonify({
         'success': True,
         'project_id': project_id,
@@ -1166,7 +1297,58 @@ def get_project_stats(project_id):
             'by_severity': open_issues_by_severity,
             'overdue': overdue_issues,
         },
+        'metrics': {
+            'wip': wip,
+            'completed_total': len(completed_items),
+            'completed_7d': completed_7d,
+            'avg_cycle_hours': avg_cycle_hours,
+            'throughput': throughput,
+        },
     })
+
+
+def _item_tags(item):
+    import json as _json
+    if not item.tags:
+        return []
+    try:
+        return _json.loads(item.tags) or []
+    except Exception:
+        return []
+
+
+def _is_auto_item(item):
+    """自动生成的周报卡片，不再参与下一次周报汇总，避免套娃。"""
+    return 'auto' in _item_tags(item)
+
+
+def _build_weekly_markdown(project, reports, user_dict, range_label):
+    lines = [f'# {project.name} - 周报汇总（{range_label}）', '']
+    lines.append(f'> 生成时间: {now_china().strftime("%Y-%m-%d %H:%M")} 北京时间')
+    lines.append(f'> 条目数: {len(reports)}')
+    lines.append('')
+    if not reports:
+        lines.append('_该时间段暂无周报。_')
+    else:
+        for r in reports:
+            pin = '📌 ' if r.is_pinned else ''
+            assignee_name = ''
+            if r.assignee_id and r.assignee_id in user_dict:
+                u = user_dict[r.assignee_id]
+                assignee_name = (u.first_name or '') + (u.last_name or '') or u.username
+            date_str = r.created_at.strftime('%Y-%m-%d') if r.created_at else ''
+            lines.append(f'## {pin}{date_str} - {assignee_name or "未指派"}')
+            lines.append('')
+            lines.append(r.title)
+            lines.append('')
+            if r.status:
+                status_label = next((s['label'] for s in STATUS_OPTIONS if s['value'] == r.status), r.status)
+                lines.append(f'**状态**: {status_label}')
+            tags = _item_tags(r)
+            if tags:
+                lines.append('**标签**: ' + ' '.join([f'`{t}`' for t in tags]))
+            lines.append('')
+    return '\n'.join(lines)
 
 
 @rd_kanban_bp.route('/<int:project_id>/weekly-summary', methods=['GET'])
@@ -1221,45 +1403,16 @@ def get_weekly_summary(project_id):
         ).order_by(Item.is_pinned.desc(), Item.created_at.desc()).all()
         range_label = f'近 {days} 天'
 
+    # 自动生成的周报卡片不参与汇总
+    reports = [r for r in reports if not _is_auto_item(r)]
+
     # 解析指派人
     user_ids = {it.assignee_id for it in reports if it.assignee_id}
     user_ids.add(current_user_id)
     users = User.query.filter(User.id.in_(user_ids)).all() if user_ids else []
     user_dict = {u.id: u for u in users}
 
-    # 生成 Markdown
-    lines = [f'# {project.name} - 周报汇总（{range_label}）', '']
-    lines.append(f'> 生成时间: {now_china().strftime("%Y-%m-%d %H:%M")} 北京时间')
-    lines.append(f'> 条目数: {len(reports)}')
-    lines.append('')
-    if not reports:
-        lines.append('_该时间段暂无周报。_')
-    else:
-        for r in reports:
-            pin = '📌 ' if r.is_pinned else ''
-            assignee_name = ''
-            if r.assignee_id and r.assignee_id in user_dict:
-                u = user_dict[r.assignee_id]
-                assignee_name = (u.first_name or '') + (u.last_name or '') or u.username
-            date_str = r.created_at.strftime('%Y-%m-%d') if r.created_at else ''
-            lines.append(f'## {pin}{date_str} - {assignee_name or "未指派"}')
-            lines.append('')
-            lines.append(r.title)
-            lines.append('')
-            if r.status:
-                status_label = next((s['label'] for s in STATUS_OPTIONS if s['value'] == r.status), r.status)
-                lines.append(f'**状态**: {status_label}')
-            if r.tags:
-                import json as _json
-                try:
-                    tags = _json.loads(r.tags) or []
-                    if tags:
-                        lines.append('**标签**: ' + ' '.join([f'`{t}`' for t in tags]))
-                except Exception:
-                    pass
-            lines.append('')
-
-    markdown = '\n'.join(lines)
+    markdown = _build_weekly_markdown(project, reports, user_dict, range_label)
     return jsonify({
         'success': True,
         'project_id': project_id,
@@ -1379,4 +1532,473 @@ def reopen_issue(item_id):
     db = get_db()
     db.session.commit()
     return jsonify({'success': True, 'item': _serialize_item(item)})
+
+
+# ============================================================
+# 卡片关联：需求条目 / Bug / 测试用例
+# ============================================================
+
+def _serialize_link(link):
+    label = next((t['label'] for t in LINK_TYPES if t['value'] == link.link_type), link.link_type)
+    return {
+        'id': link.id,
+        'item_id': link.item_id,
+        'link_type': link.link_type,
+        'link_type_label': label,
+        'target_id': link.target_id,
+        'target_title': link.target_title,
+        'target_identifier': link.target_identifier,
+        'created_by': link.created_by,
+        'created_at': link.created_at.isoformat() if link.created_at else None,
+    }
+
+
+def _resolve_link_target(link_type, target_id, project_id):
+    """校验关联对象存在且属于同一项目，返回快照信息。"""
+    import enhanced_app as e
+
+    if link_type == 'requirement':
+        item = e.RequirementItem.query.get(target_id)
+        if not item:
+            return None, '需求条目不存在'
+        doc = e.RequirementDocument.query.get(item.doc_id)
+        if not doc or doc.project_id != project_id:
+            return None, '需求条目不属于该项目'
+        return {'title': item.title, 'identifier': item.identifier}, None
+
+    if link_type == 'bug':
+        bug = e.Bug.query.get(target_id)
+        if not bug:
+            return None, 'Bug 不存在'
+        if bug.project_id != project_id:
+            return None, 'Bug 不属于该项目'
+        return {'title': bug.title, 'identifier': f'BUG-{bug.id}'}, None
+
+    if link_type == 'test_case':
+        case = e.TestCase.query.get(target_id)
+        if not case:
+            return None, '测试用例不存在'
+        suite = e.TestSuite.query.get(case.suite_id) if case.suite_id else None
+        if not suite or suite.project_id != project_id:
+            return None, '测试用例不属于该项目'
+        return {'title': case.title, 'identifier': case.identifier}, None
+
+    return None, '不支持的关联类型'
+
+
+@rd_kanban_bp.route('/<int:item_id>/links', methods=['GET'])
+@jwt_required()
+def list_links(item_id):
+    item = _get_item_or_404(item_id)
+    if not item:
+        return jsonify({'success': False, 'error': '卡片不存在'}), 404
+    current_user_id = int(get_jwt_identity())
+    import enhanced_app
+    current_user = enhanced_app.User.query.get(current_user_id)
+    err = _check_item_access(item, current_user_id, current_user.role)
+    if err:
+        return err
+
+    Link = _get_link_model()
+    links = Link.query.filter_by(item_id=item_id).order_by(Link.created_at.asc()).all()
+    return jsonify({
+        'success': True,
+        'link_types': LINK_TYPES,
+        'links': [_serialize_link(link) for link in links],
+    })
+
+
+@rd_kanban_bp.route('/<int:item_id>/links', methods=['POST'])
+@jwt_required()
+def add_link(item_id):
+    item = _get_item_or_404(item_id)
+    if not item:
+        return jsonify({'success': False, 'error': '卡片不存在'}), 404
+    data = request.get_json(silent=True) or {}
+    link_type = data.get('link_type')
+    try:
+        target_id = int(data.get('target_id'))
+    except (TypeError, ValueError):
+        return jsonify({'success': False, 'error': 'target_id 必须是整数'}), 400
+    if link_type not in LINK_TYPE_VALUES:
+        return jsonify({'success': False, 'error': f'不支持的关联类型: {link_type}'}), 400
+
+    import enhanced_app
+    current_user_id = int(get_jwt_identity())
+    current_user = enhanced_app.User.query.get(current_user_id)
+    err = _check_item_access(item, current_user_id, current_user.role)
+    if err:
+        return err
+
+    target, resolve_err = _resolve_link_target(link_type, target_id, item.project_id)
+    if resolve_err:
+        return jsonify({'success': False, 'error': resolve_err}), 400
+
+    Link = _get_link_model()
+    existing = Link.query.filter_by(
+        item_id=item_id, link_type=link_type, target_id=target_id).first()
+    if existing:
+        return jsonify({'success': True, 'link': _serialize_link(existing), 'duplicated': True})
+
+    link = Link(
+        item_id=item_id,
+        link_type=link_type,
+        target_id=target_id,
+        target_title=target['title'],
+        target_identifier=target['identifier'],
+        created_by=current_user_id,
+        created_at=now_china(),
+    )
+    db = get_db()
+    db.session.add(link)
+    db.session.commit()
+    return jsonify({'success': True, 'link': _serialize_link(link)})
+
+
+@rd_kanban_bp.route('/links/<int:link_id>', methods=['DELETE'])
+@jwt_required()
+def delete_link(link_id):
+    Link = _get_link_model()
+    link = Link.query.get(link_id)
+    if not link:
+        return jsonify({'success': False, 'error': '关联不存在'}), 404
+
+    import enhanced_app
+    current_user_id = int(get_jwt_identity())
+    current_user = enhanced_app.User.query.get(current_user_id)
+    item = _get_item_or_404(link.item_id)
+    if not item:
+        return jsonify({'success': False, 'error': '卡片不存在'}), 404
+    err = _check_item_access(item, current_user_id, current_user.role)
+    if err:
+        return err
+
+    db = get_db()
+    db.session.delete(link)
+    db.session.commit()
+    return jsonify({'success': True})
+
+
+@rd_kanban_bp.route('/<int:project_id>/link-candidates', methods=['GET'])
+@jwt_required()
+def link_candidates(project_id):
+    """关联选择器的候选列表：type=requirement|bug|test_case"""
+    import enhanced_app as e
+    from sqlalchemy import or_
+
+    link_type = (request.args.get('type') or 'requirement').strip()
+    keyword = (request.args.get('keyword') or '').strip()
+    if link_type not in LINK_TYPE_VALUES:
+        return jsonify({'success': False, 'error': f'不支持的关联类型: {link_type}'}), 400
+
+    current_user_id = int(get_jwt_identity())
+    current_user = e.User.query.get(current_user_id)
+    _, err = _check_project_access(project_id, current_user_id, current_user.role)
+    if err:
+        return err
+
+    like = f'%{keyword}%'
+    items = []
+    if link_type == 'requirement':
+        q = e.RequirementItem.query.join(
+            e.RequirementDocument,
+            e.RequirementItem.doc_id == e.RequirementDocument.id,
+        ).filter(e.RequirementDocument.project_id == project_id)
+        if keyword:
+            q = q.filter(or_(
+                e.RequirementItem.title.like(like),
+                e.RequirementItem.identifier.like(like),
+            ))
+        for row in q.order_by(e.RequirementItem.id.desc()).limit(20).all():
+            doc = e.RequirementDocument.query.get(row.doc_id)
+            items.append({
+                'id': row.id,
+                'identifier': row.identifier,
+                'title': row.title,
+                'subtitle': doc.name if doc else '',
+            })
+    elif link_type == 'bug':
+        q = e.Bug.query.filter_by(project_id=project_id)
+        if keyword:
+            q = q.filter(e.Bug.title.like(like))
+        for row in q.order_by(e.Bug.id.desc()).limit(20).all():
+            items.append({
+                'id': row.id,
+                'identifier': f'BUG-{row.id}',
+                'title': row.title,
+                'subtitle': row.status,
+            })
+    else:
+        q = e.TestCase.query.join(
+            e.TestSuite, e.TestCase.suite_id == e.TestSuite.id,
+        ).filter(e.TestSuite.project_id == project_id)
+        if keyword:
+            q = q.filter(or_(
+                e.TestCase.title.like(like),
+                e.TestCase.identifier.like(like),
+            ))
+        for row in q.order_by(e.TestCase.id.desc()).limit(20).all():
+            suite = e.TestSuite.query.get(row.suite_id)
+            items.append({
+                'id': row.id,
+                'identifier': row.identifier,
+                'title': row.title,
+                'subtitle': suite.name if suite else '',
+            })
+
+    return jsonify({
+        'success': True,
+        'link_type': link_type,
+        'link_types': LINK_TYPES,
+        'items': items,
+    })
+
+
+# ============================================================
+# 自动化：周报发布 / SLA 逾期扫描（可由 CLI 定时调用）
+# ============================================================
+
+def publish_weekly_summary(project_id, created_by=None, days=7,
+                           start_date_str='', end_date_str='', notify=True):
+    """生成或更新一张自动周报卡片，返回执行结果（供接口与 CLI 共用）。"""
+    import enhanced_app as e
+
+    db = get_db()
+    User = e.User
+    project = e.Project.query.get(project_id)
+    if not project:
+        return {'error': '项目不存在'}
+
+    created_by = created_by or project.owner_id or project.manager_id
+    if not created_by:
+        return {'error': '项目缺少负责人，无法生成周报'}
+
+    Item, _, _ = _get_models()
+    start_date_str = (start_date_str or '').strip()
+    end_date_str = (end_date_str or '').strip()
+    if start_date_str and end_date_str:
+        try:
+            start_dt = datetime.strptime(start_date_str, '%Y-%m-%d')
+            end_dt = datetime.strptime(end_date_str, '%Y-%m-%d').replace(
+                hour=23, minute=59, second=59)
+        except ValueError:
+            return {'error': '日期格式无效，需 YYYY-MM-DD'}
+        reports = Item.query.filter(
+            Item.project_id == project_id,
+            Item.column == 'weekly_report',
+            Item.created_at >= start_dt,
+            Item.created_at <= end_dt,
+        ).order_by(Item.is_pinned.desc(), Item.created_at.desc()).all()
+        range_label = f'{start_date_str} ~ {end_date_str}'
+    else:
+        try:
+            days = int(days)
+        except (TypeError, ValueError):
+            days = 7
+        days = max(1, min(days, 90))
+        since = now_china() - timedelta(days=days)
+        reports = Item.query.filter(
+            Item.project_id == project_id,
+            Item.column == 'weekly_report',
+            Item.created_at >= since,
+        ).order_by(Item.is_pinned.desc(), Item.created_at.desc()).all()
+        range_label = f'近 {days} 天'
+
+    reports = [r for r in reports if not _is_auto_item(r)]
+    user_ids = {it.assignee_id for it in reports if it.assignee_id}
+    user_ids.add(created_by)
+    users = User.query.filter(User.id.in_(user_ids)).all() if user_ids else []
+    user_dict = {u.id: u for u in users}
+    markdown = _build_weekly_markdown(project, reports, user_dict, range_label)
+    title = f'周报汇总 {range_label}'
+
+    auto_items = Item.query.filter_by(
+        project_id=project_id, column='weekly_report').all()
+    existing = next((it for it in auto_items
+                     if _is_auto_item(it) and it.title == title), None)
+    if existing:
+        existing.content = markdown
+        existing.updated_at = now_china()
+        existing.created_by = created_by
+        card = existing
+    else:
+        max_order = db.session.query(Item.sort_order).filter_by(
+            project_id=project_id, column='weekly_report'
+        ).order_by(Item.sort_order.desc()).first()
+        next_order = (max_order[0] + 10) if max_order and max_order[0] is not None else 0
+        card = Item(
+            project_id=project_id,
+            column='weekly_report',
+            title=title,
+            content=markdown,
+            status=None,
+            status_color=None,
+            assignee_id=None,
+            sort_order=next_order,
+            created_at=now_china(),
+            updated_at=now_china(),
+            created_by=created_by,
+            comment_count=0,
+            severity=None,
+            due_at=None,
+            resolved_at=None,
+            is_pinned=1,
+            tags=_json_dumps_safe(['auto', 'weekly']),
+        )
+        db.session.add(card)
+    db.session.commit()
+
+    notified = 0
+    if notify:
+        member_ids = {m.user_id for m in e.ProjectMember.query.filter_by(
+            project_id=project_id).all()}
+        member_ids.update(x for x in (project.owner_id, project.manager_id) if x)
+        member_ids.discard(created_by)
+        link = f'/projects/{project_id}/rd-management?weekly=1'
+        for uid in member_ids:
+            db.session.add(e.Notification(
+                user_id=uid,
+                type='rd_kanban_weekly',
+                title='研发周报已生成',
+                content=f'[{project.name}] 已生成 {range_label} 周报，共 {len(reports)} 篇',
+                link=link,
+                is_read=False,
+                created_at=now_china(),
+            ))
+            notified += 1
+        db.session.commit()
+
+    return {
+        'project_id': project_id,
+        'item_id': card.id,
+        'title': title,
+        'range_label': range_label,
+        'count': len(reports),
+        'notified': notified,
+        'markdown': markdown,
+    }
+
+
+def scan_overdue_issues(project_id, operator_id=None, notify=True):
+    """扫描客户问题列中逾期未解决的卡片，并给负责人/项目经理发通知。"""
+    import enhanced_app as e
+
+    db = get_db()
+    project = e.Project.query.get(project_id)
+    if not project:
+        return {'error': '项目不存在'}
+
+    Item, _, _ = _get_models()
+    now = now_china().replace(tzinfo=None)
+    issues = Item.query.filter_by(project_id=project_id, column='customer_issue').all()
+
+    overdue = []
+    created = 0
+    skipped = 0
+    manager_ids = {x for x in (project.owner_id, project.manager_id) if x}
+    member_ids = {m.user_id for m in e.ProjectMember.query.filter_by(
+        project_id=project_id).all()}
+
+    for it in issues:
+        due_at = _naive_datetime(it.due_at)
+        if it.resolved_at or not due_at or due_at >= now:
+            continue
+        overdue_hours = int((now - due_at).total_seconds() // 3600)
+        overdue.append({
+            'id': it.id,
+            'title': it.title,
+            'severity': it.severity,
+            'due_at': due_at.isoformat(),
+            'overdue_hours': overdue_hours,
+        })
+        if not notify:
+            continue
+
+        recipients = set()
+        if it.assignee_id:
+            recipients.add(it.assignee_id)
+        recipients.update(manager_ids)
+        if not recipients:
+            recipients.update(member_ids)
+
+        for uid in recipients:
+            link = f'/projects/{project_id}/rd-management?item={it.id}'
+            existed = e.Notification.query.filter(
+                e.Notification.user_id == uid,
+                e.Notification.type == 'rd_kanban_sla',
+                e.Notification.link == link,
+                e.Notification.created_at >= now - timedelta(hours=24),
+            ).first()
+            if existed:
+                skipped += 1
+                continue
+            db.session.add(e.Notification(
+                user_id=uid,
+                type='rd_kanban_sla',
+                title='客户问题 SLA 逾期',
+                content=(f'[{project.name}] {it.title} 已逾期 {overdue_hours} 小时'
+                         f'（严重度：{it.severity or "未标注"}）'),
+                link=link,
+                is_read=False,
+                created_at=now,
+            ))
+            created += 1
+
+    if notify:
+        db.session.commit()
+
+    return {
+        'project_id': project_id,
+        'overdue_count': len(overdue),
+        'notification_created': created,
+        'notification_skipped': skipped,
+        'overdue': overdue,
+    }
+
+
+@rd_kanban_bp.route('/<int:project_id>/weekly-summary/publish', methods=['POST'])
+@jwt_required()
+def publish_weekly_report(project_id):
+    data = request.get_json(silent=True) or {}
+    import enhanced_app
+    current_user_id = int(get_jwt_identity())
+    current_user = enhanced_app.User.query.get(current_user_id)
+    if not current_user:
+        return jsonify({'success': False, 'error': '用户不存在'}), 401
+    _, err = _check_project_access(project_id, current_user_id, current_user.role)
+    if err:
+        return err
+
+    result = publish_weekly_summary(
+        project_id,
+        created_by=current_user_id,
+        days=data.get('days', 7),
+        start_date_str=data.get('start_date', ''),
+        end_date_str=data.get('end_date', ''),
+        notify=bool(data.get('notify', True)),
+    )
+    if result.get('error'):
+        return jsonify({'success': False, 'error': result['error']}), 400
+    return jsonify({'success': True, **result})
+
+
+@rd_kanban_bp.route('/<int:project_id>/sla/scan', methods=['POST'])
+@jwt_required()
+def scan_project_sla(project_id):
+    import enhanced_app
+    current_user_id = int(get_jwt_identity())
+    current_user = enhanced_app.User.query.get(current_user_id)
+    if not current_user:
+        return jsonify({'success': False, 'error': '用户不存在'}), 401
+    _, err = _check_project_access(project_id, current_user_id, current_user.role)
+    if err:
+        return err
+
+    data = request.get_json(silent=True) or {}
+    result = scan_overdue_issues(
+        project_id, operator_id=current_user_id,
+        notify=bool(data.get('notify', True)))
+    if result.get('error'):
+        return jsonify({'success': False, 'error': result['error']}), 400
+    return jsonify({'success': True, **result})
 

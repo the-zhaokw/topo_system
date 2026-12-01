@@ -433,9 +433,14 @@
           <el-button size="default" @click="selectLastWeek" class="btn-outline">上周</el-button>
           <el-button size="default" @click="loadWeeklySummary" :loading="weeklyLoading" class="btn-outline">查询</el-button>
         </div>
-        <el-button size="default" @click="copyWeeklyMarkdown" :disabled="!weeklyMarkdown">
-          <el-icon><CopyDocument /></el-icon>复制 Markdown
-        </el-button>
+        <div class="weekly-toolbar-right">
+          <el-button size="default" @click="copyWeeklyMarkdown" :disabled="!weeklyMarkdown">
+            <el-icon><CopyDocument /></el-icon>复制 Markdown
+          </el-button>
+          <el-button size="default" class="btn-gradient" :loading="publishingWeekly" @click="publishWeeklyCard">
+            <el-icon><Document /></el-icon>生成周报卡片
+          </el-button>
+        </div>
       </div>
       <div class="weekly-summary-info" v-if="weeklyRangeLabel">
         <span class="weekly-range-label">{{ weeklyRangeLabel }}</span>
@@ -476,6 +481,32 @@
           </div>
         </div>
 
+        <template v-if="stats.metrics">
+          <div class="stat-cards">
+            <div class="stat-card">
+              <div class="stat-label">WIP（开发 + 待测）</div>
+              <div class="stat-value" style="color:#0ea5e9">{{ stats.metrics.wip }}</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">近 7 天完成</div>
+              <div class="stat-value" style="color:#10b981">{{ stats.metrics.completed_7d }}</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">平均周期</div>
+              <div class="stat-value" style="color:#8b5cf6">{{ formatCycle(stats.metrics.avg_cycle_hours) }}</div>
+            </div>
+          </div>
+
+          <h4 class="stats-section-title">近 8 周吞吐量</h4>
+          <div class="throughput-bars">
+            <div v-for="w in stats.metrics.throughput" :key="w.week_start" class="throughput-bar">
+              <span class="throughput-count">{{ w.count }}</span>
+              <div class="throughput-column" :style="{ height: throughputHeight(w.count) }"></div>
+              <span class="throughput-label">{{ w.week_start.slice(5) }}</span>
+            </div>
+          </div>
+        </template>
+
         <h4 class="stats-section-title">各列分布</h4>
         <div class="stats-columns">
           <div v-for="c in columns" :key="c.key" class="stats-col-row">
@@ -502,6 +533,10 @@
           </div>
         </div>
       </div>
+      <template #footer>
+        <el-button @click="runSlaScan" :loading="slaScanning">SLA 扫描</el-button>
+        <el-button type="primary" @click="statsDialogVisible = false">关闭</el-button>
+      </template>
     </el-dialog>
 
     <!-- 卡片详情抽屉 -->
@@ -588,6 +623,8 @@ const weeklyLoading = ref(false)
 
 const statsDialogVisible = ref(false)
 const stats = ref(null)
+const publishingWeekly = ref(false)
+const slaScanning = ref(false)
 
 const currentColumnName = computed(() => {
   const col = columns.value.find((c) => c.key === createForm.column)
@@ -1024,6 +1061,55 @@ async function openStats() {
     stats.value = r
   } catch (e) {
     ElMessage.error('统计加载失败')
+  }
+}
+
+function formatCycle(hours) {
+  if (!hours) return '—'
+  if (hours < 24) return `${hours.toFixed(1)}h`
+  return `${(hours / 24).toFixed(1)}d`
+}
+
+function throughputHeight(count) {
+  const list = stats.value?.metrics?.throughput || []
+  const max = Math.max(1, ...list.map((w) => w.count))
+  return `${Math.max(4, Math.round((count / max) * 64))}px`
+}
+
+async function publishWeeklyCard() {
+  if (!currentProjectId.value) {
+    ElMessage.warning('请先选择项目')
+    return
+  }
+  publishingWeekly.value = true
+  try {
+    const [start, end] = weeklyDateRange.value || []
+    const payload = start && end
+      ? { start_date: start, end_date: end }
+      : { days: 7 }
+    const r = await rdKanbanService.publishWeekly(currentProjectId.value, payload)
+    ElMessage.success(`已生成周报卡片：${r.title}`)
+    await loadData()
+    await loadWeeklySummary()
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.error || '生成周报失败')
+  } finally {
+    publishingWeekly.value = false
+  }
+}
+
+async function runSlaScan() {
+  if (!currentProjectId.value) return
+  slaScanning.value = true
+  try {
+    const r = await rdKanbanService.scanSla(currentProjectId.value, { notify: true })
+    ElMessage.success(`SLA 扫描完成：逾期 ${r.overdue_count}，新建通知 ${r.notification_created}`)
+    const latest = await rdKanbanService.stats(currentProjectId.value)
+    stats.value = latest
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.error || 'SLA 扫描失败')
+  } finally {
+    slaScanning.value = false
   }
 }
 
@@ -1880,5 +1966,43 @@ async function onDetailDelete(item) {
 .project-selector-popper .el-popper__arrow::before {
   background: rgba(255, 255, 255, 0.98) !important;
   border-color: rgba(226, 232, 240, 0.8) !important;
+}
+</style>
+
+<style scoped>
+.weekly-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.throughput-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  height: 110px;
+  padding: 8px 4px 0;
+}
+.throughput-bar {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.throughput-column {
+  width: 100%;
+  max-width: 36px;
+  background: linear-gradient(180deg, #93c5fd, #3b82f6);
+  border-radius: 6px 6px 0 0;
+}
+.throughput-count {
+  font-size: 11px;
+  color: #475569;
+}
+.throughput-label {
+  font-size: 10px;
+  color: #94a3b8;
+  white-space: nowrap;
 }
 </style>

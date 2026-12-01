@@ -60,6 +60,19 @@ const rdKanbanService = {
   // 客户问题
   resolveIssue: (itemId) => api.post(`/rd-kanban/${itemId}/resolve`),
   reopenIssue: (itemId) => api.post(`/rd-kanban/${itemId}/reopen`),
+
+  // 关联需求 / Bug / 测试用例
+  listLinks: (itemId) => api.get(`/rd-kanban/${itemId}/links`),
+  addLink: (itemId, payload) => api.post(`/rd-kanban/${itemId}/links`, payload),
+  removeLink: (linkId) => api.delete(`/rd-kanban/links/${linkId}`),
+  linkCandidates: (projectId, params = {}) =>
+    api.get(`/rd-kanban/${projectId}/link-candidates`, { params }),
+
+  // 自动化：周报发布 / SLA 扫描
+  publishWeekly: (projectId, payload = {}) =>
+    api.post(`/rd-kanban/${projectId}/weekly-summary/publish`, payload),
+  scanSla: (projectId, payload = {}) =>
+    api.post(`/rd-kanban/${projectId}/sla/scan`, payload),
 }
 
 export default rdKanbanService

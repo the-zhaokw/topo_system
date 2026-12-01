@@ -210,6 +210,42 @@
 
       <!-- 主体内容区 -->
       <div class="detail-body">
+        <!-- 卡片正文（自动周报等） -->
+        <section class="detail-section" v-if="item && item.content">
+          <h3 class="section-title">
+            <el-icon><Document /></el-icon>
+            <span>内容</span>
+          </h3>
+          <pre class="card-content">{{ item.content }}</pre>
+        </section>
+
+        <!-- 关联需求 / Bug / 测试用例 -->
+        <section class="detail-section">
+          <h3 class="section-title">
+            <el-icon><Link /></el-icon>
+            <span>关联</span>
+            <span class="section-actions">
+              <button class="icon-btn" title="添加关联" @click="openLinkDialog">
+                <el-icon><Plus /></el-icon>
+              </button>
+            </span>
+          </h3>
+          <div class="link-list" v-if="links.length">
+            <el-tag
+              v-for="l in links"
+              :key="l.id"
+              closable
+              class="link-chip"
+              @close="removeLink(l)"
+            >
+              <span class="link-type">{{ l.link_type_label }}</span>
+              <span class="link-id">{{ l.target_identifier }}</span>
+              <span class="link-title">{{ l.target_title }}</span>
+            </el-tag>
+          </div>
+          <div class="link-empty" v-else>暂无关联，点击右上角 + 添加</div>
+        </section>
+
         <!-- 附件 -->
         <section class="detail-section">
           <h3 class="section-title">
@@ -539,6 +575,52 @@
       </el-popover>
     </div>
 
+    <!-- 添加关联弹窗 -->
+    <el-dialog
+      v-model="linkDialogVisible"
+      title="添加关联"
+      width="520px"
+      align-center
+      append-to-body
+      class="rd-link-dialog"
+    >
+      <div class="link-dialog-toolbar">
+        <el-select v-model="linkType" class="link-type-select" @change="searchLinkCandidates">
+          <el-option
+            v-for="t in LINK_TYPE_OPTIONS"
+            :key="t.value"
+            :label="t.label"
+            :value="t.value"
+          />
+        </el-select>
+        <el-input
+          v-model="linkKeyword"
+          placeholder="搜索标题或编号"
+          clearable
+          class="link-keyword-input"
+          @keyup.enter="searchLinkCandidates"
+          @clear="searchLinkCandidates"
+        />
+      </div>
+      <div class="candidate-list" v-loading="linkLoading">
+        <div
+          v-for="c in linkCandidates"
+          :key="c.id"
+          class="candidate-item"
+          @click="addLink(c)"
+        >
+          <span class="candidate-id">{{ c.identifier }}</span>
+          <span class="candidate-title">{{ c.title }}</span>
+          <span class="candidate-sub">{{ c.subtitle }}</span>
+        </div>
+        <el-empty
+          v-if="!linkCandidates.length && !linkLoading"
+          description="没有匹配项"
+          :image-size="60"
+        />
+      </div>
+    </el-dialog>
+
     <!-- 附件预览弹窗（文本/图片） -->
     <el-dialog
       v-model="previewVisible"
@@ -666,6 +748,19 @@ const severityOptions = [
 // 详情
 const comments = ref([])
 const attachments = ref([])
+const links = ref([])
+
+// 关联
+const LINK_TYPE_OPTIONS = [
+  { value: 'requirement', label: '需求条目' },
+  { value: 'bug', label: 'Bug' },
+  { value: 'test_case', label: '测试用例' },
+]
+const linkDialogVisible = ref(false)
+const linkType = ref('requirement')
+const linkKeyword = ref('')
+const linkCandidates = ref([])
+const linkLoading = ref(false)
 
 // 文本附件预览
 const PREVIEW_EXTENSIONS = [
@@ -854,11 +949,71 @@ async function loadDetail() {
     const res = await rdKanbanService.detail(props.itemId)
     comments.value = res.comments || []
     attachments.value = res.attachments || []
+    links.value = res.links || []
   } catch (e) {
     console.error('加载详情失败', e)
     ElMessage.error('加载详情失败')
   } finally {
     loading.value = false
+  }
+}
+
+// ----- 关联 -----
+async function loadLinks() {
+  try {
+    const res = await rdKanbanService.listLinks(props.itemId)
+    links.value = res.links || []
+  } catch (e) {
+    console.error('加载关联失败', e)
+  }
+}
+
+function openLinkDialog() {
+  linkDialogVisible.value = true
+  linkKeyword.value = ''
+  searchLinkCandidates()
+}
+
+async function searchLinkCandidates() {
+  const projectId = props.item?.project_id
+  if (!projectId) return
+  linkLoading.value = true
+  try {
+    const res = await rdKanbanService.linkCandidates(projectId, {
+      type: linkType.value,
+      keyword: linkKeyword.value,
+    })
+    linkCandidates.value = res.items || []
+  } catch (e) {
+    console.error('加载关联候选失败', e)
+    ElMessage.error('加载候选失败')
+  } finally {
+    linkLoading.value = false
+  }
+}
+
+async function addLink(candidate) {
+  try {
+    await rdKanbanService.addLink(props.itemId, {
+      link_type: linkType.value,
+      target_id: candidate.id,
+    })
+    ElMessage.success('已添加关联')
+    linkDialogVisible.value = false
+    await loadLinks()
+    emit('refresh')
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.error || '添加关联失败')
+  }
+}
+
+async function removeLink(link) {
+  try {
+    await rdKanbanService.removeLink(link.id)
+    links.value = links.value.filter((x) => x.id !== link.id)
+    ElMessage.success('已移除关联')
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.error || '移除关联失败')
   }
 }
 
@@ -2309,5 +2464,104 @@ function iconColor(mime) {
   height: 240px;
   color: #94a3b8;
   font-size: 14px;
+}
+</style>
+
+<style scoped>
+.card-content {
+  margin: 0;
+  padding: 12px 14px;
+  max-height: 320px;
+  overflow-y: auto;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  color: #334155;
+  font-size: 13px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+}
+.link-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.link-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+}
+.link-type {
+  font-size: 11px;
+  color: #64748b;
+  background: #f1f5f9;
+  border-radius: 4px;
+  padding: 0 4px;
+}
+.link-id {
+  font-weight: 600;
+  color: #2563eb;
+}
+.link-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.link-empty {
+  color: #94a3b8;
+  font-size: 13px;
+  padding: 8px 0;
+}
+.link-dialog-toolbar {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.link-type-select {
+  width: 140px;
+}
+.link-keyword-input {
+  flex: 1;
+}
+.candidate-list {
+  max-height: 360px;
+  overflow-y: auto;
+}
+.candidate-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  border-bottom: 1px solid #f1f5f9;
+}
+.candidate-item:hover {
+  background: #f8fafc;
+}
+.candidate-id {
+  color: #2563eb;
+  font-weight: 600;
+  font-size: 12px;
+  min-width: 80px;
+}
+.candidate-title {
+  flex: 1;
+  color: #0f172a;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.candidate-sub {
+  color: #94a3b8;
+  font-size: 12px;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>
