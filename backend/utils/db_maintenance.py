@@ -6,24 +6,30 @@
 
 from sqlalchemy import inspect, text
 
-# 高频查询字段索引定义：表存在且列存在时才会创建
+# 高频查询索引定义：字符串为单列索引，元组为复合索引（按最左前缀顺序）
+# 表存在且所有列存在时才会创建，复合索引优先于其前缀单列索引。
 PERFORMANCE_INDEXES = {
-    'project_members': ['user_id', 'project_id'],
-    'bugs': ['project_id', 'assigned_to', 'status', 'created_at'],
-    'tasks': ['project_id', 'assigned_to', 'status'],
-    'notifications': ['user_id', 'is_read'],
-    'comments': ['commentable_type', 'commentable_id'],
-    'attachments': ['attachable_type', 'attachable_id'],
+    'project_members': [('project_id', 'user_id')],
+    'bugs': [('project_id', 'status', 'created_at'), 'assigned_to'],
+    'tasks': [('project_id', 'assigned_to', 'status')],
+    'notifications': [('user_id', 'is_read', 'created_at')],
+    'comments': [('commentable_type', 'commentable_id')],
+    'attachments': [('attachable_type', 'attachable_id')],
     'audit_logs': ['created_at', 'user_id'],
     'work_logs': ['user_id'],
-    'project_logs': ['project_id', 'status', 'created_at', 'created_by'],
-    'risks': ['project_id', 'status', 'assigned_to', 'risk_type'],
-    'activities': ['target_type', 'target_id', 'performed_by', 'created_at'],
-    'personal_tasks': ['user_id', 'status', 'scheduled_date', 'due_date'],
+    'project_logs': [('project_id', 'status', 'created_at'), 'created_by'],
+    'risks': [('project_id', 'status', 'assigned_to'), 'risk_type'],
+    'activities': [('target_type', 'target_id'), 'created_at'],
+    'personal_tasks': [('user_id', 'status', 'scheduled_date'), 'due_date'],
     'rd_kanban_items': ['project_id', 'column', 'assignee_id', 'due_at'],
     'materials': ['category_id', 'status', 'name', 'created_at'],
     'contracts': ['project_id', 'status', 'contract_type', 'expiration_date'],
 }
+
+
+def _as_columns(item):
+    """把索引定义归一为列元组。"""
+    return (item,) if isinstance(item, str) else tuple(item)
 
 
 def _table_columns(inspector, table_name):
@@ -42,20 +48,29 @@ def get_missing_indexes(engine, index_defs=None):
         existing_columns = _table_columns(inspector, table)
         indexes = inspector.get_indexes(table)
         existing_index_names = {idx['name'] for idx in indexes}
-        # 模型自带 index=True 生成的单列索引名称通常为 ix_<table>_<column>，
-        # 这里按列判断，避免为同一列重复建索引。
-        single_column_indexes = {
-            tuple(idx.get('column_names') or ())[0]
-            for idx in indexes
-            if len(idx.get('column_names') or ()) == 1
-        }
-        for column in columns:
-            if column not in existing_columns:
+        # 按列组合判重：已有索引的列序列若以请求列为最左前缀，则不重复创建。
+        # 兼容模型 index=True 生成的 ix_<table>_<column> 单列索引。
+        existing_index_columns = [
+            tuple(idx.get('column_names') or ()) for idx in indexes
+        ]
+        for item in columns:
+            requested = _as_columns(item)
+            if any(column not in existing_columns for column in requested):
                 continue
-            index_name = f'idx_{table}_{column}'
-            if index_name in existing_index_names or column in single_column_indexes:
+            index_name = f'idx_{table}_{"_".join(requested)}'
+            if index_name in existing_index_names:
                 continue
-            missing.append({'table': table, 'column': column, 'name': index_name})
+            if any(
+                len(existing) >= len(requested) and existing[:len(requested)] == requested
+                for existing in existing_index_columns
+            ):
+                continue
+            missing.append({
+                'table': table,
+                'columns': requested,
+                'column': '_'.join(requested),
+                'name': index_name,
+            })
     return missing
 
 
@@ -67,11 +82,66 @@ def ensure_indexes(engine, index_defs=None):
     with engine.begin() as conn:
         for item in missing:
             # 统一加双引号，兼容 column 等 SQLite 关键字作为列名的情况
+            columns_sql = ', '.join(f'"{column}"' for column in item['columns'])
             conn.execute(text(
                 f'CREATE INDEX IF NOT EXISTS "{item["name"]}" '
-                f'ON "{item["table"]}" ("{item["column"]}")'
+                f'ON "{item["table"]}" ({columns_sql})'
             ))
     return len(missing)
+
+
+# 应由数据库层保证的联合唯一约束；历史库可能存在重复数据，需先巡检再补建
+UNIQUE_INDEXES = {
+    'uq_project_members_project_user': ('project_members', ('project_id', 'user_id')),
+}
+
+
+def get_unique_constraint_status(engine):
+    """巡检联合唯一约束：exists / missing / has_duplicates（只读）。"""
+    inspector = inspect(engine)
+    existing_tables = set(inspector.get_table_names())
+    status = []
+    for name, (table, columns) in UNIQUE_INDEXES.items():
+        if table not in existing_tables:
+            continue
+        existing = list(inspector.get_indexes(table)) + list(inspector.get_unique_constraints(table))
+        if any(idx.get('name') == name for idx in existing) or any(
+            tuple(idx.get('column_names') or ()) == columns
+            and (idx.get('unique') or 'unique' not in idx)
+            for idx in existing
+        ):
+            status.append({'name': name, 'table': table, 'columns': columns, 'status': 'exists'})
+            continue
+        columns_sql = ', '.join(f'"{column}"' for column in columns)
+        duplicate_sql = text(
+            f'SELECT {columns_sql}, COUNT(*) AS duplicate_count FROM "{table}" '
+            f'GROUP BY {columns_sql} HAVING COUNT(*) > 1 LIMIT 5'
+        )
+        with engine.connect() as conn:
+            duplicates = [dict(row._mapping) for row in conn.execute(duplicate_sql)]
+        status.append({
+            'name': name,
+            'table': table,
+            'columns': columns,
+            'status': 'has_duplicates' if duplicates else 'missing',
+            'duplicates': duplicates,
+        })
+    return status
+
+
+def ensure_unique_constraints(engine):
+    """仅在无重复数据时补建联合唯一索引，返回本次创建数量。"""
+    pending = [item for item in get_unique_constraint_status(engine) if item['status'] == 'missing']
+    if not pending:
+        return 0
+    with engine.begin() as conn:
+        for item in pending:
+            columns_sql = ', '.join(f'"{column}"' for column in item['columns'])
+            conn.execute(text(
+                f'CREATE UNIQUE INDEX IF NOT EXISTS "{item["name"]}" '
+                f'ON "{item["table"]}" ({columns_sql})'
+            ))
+    return len(pending)
 
 
 def get_schema_drift(model_metadata, engine):

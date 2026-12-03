@@ -77,7 +77,7 @@ def require_permission(perm_code):
             if user.is_super_admin:
                 return f(*args, **kwargs)
             position_info = user.get_position_info()
-            if position_info and (position_info.is_admin or position_info.is_manager):
+            if position_info and position_info.is_admin:
                 return f(*args, **kwargs)
             if not user.check_permission(perm_code):
                 return _jsonify({'error': '权限不足', 'code': 'PERMISSION_DENIED', 'required_permission': perm_code}), 403
@@ -3041,8 +3041,7 @@ def export_employee_attendance_summary():
             as_attachment=True,
             download_name=filename
         ))
-        origin = request.headers.get('Origin')
-        response.headers['Access-Control-Allow-Origin'] = origin or '*'
+        # CORS 由全局 after_request 白名单统一处理
         response.headers['Access-Control-Expose-Headers'] = 'Content-Disposition'
 
         # 记录审计日志
@@ -3723,8 +3722,7 @@ def export_attendance_records():
             as_attachment=True,
             download_name=filename
         ))
-        origin = request.headers.get('Origin')
-        response.headers['Access-Control-Allow-Origin'] = origin or '*'
+        # CORS 由全局 after_request 白名单统一处理
         response.headers['Access-Control-Expose-Headers'] = 'Content-Disposition'
 
         # 记录审计日志
@@ -3831,8 +3829,7 @@ def export_attendance_report():
             as_attachment=True,
             download_name=filename
         ))
-        origin = request.headers.get('Origin')
-        response.headers['Access-Control-Allow-Origin'] = origin or '*'
+        # CORS 由全局 after_request 白名单统一处理
         response.headers['Access-Control-Expose-Headers'] = 'Content-Disposition'
 
         try:
@@ -4791,8 +4788,7 @@ def _attendance_excel_response(rows, sheet_name, filename):
         as_attachment=True,
         download_name=filename
     ))
-    origin = request.headers.get('Origin')
-    response.headers['Access-Control-Allow-Origin'] = origin or '*'
+    # CORS 由全局 after_request 白名单统一处理
     response.headers['Access-Control-Expose-Headers'] = 'Content-Disposition'
     return response
 

@@ -57,6 +57,15 @@ from models.enums import (
 # 权限模板（唯一不在 enhanced_app.py 中的模型，独立维护以避免重复注册冲突）
 from models.permission_template import PermissionTemplate
 
+# ERP 物料管理扩展模型（独立表，避免改动历史模型）
+from models.materials_erp import (
+    MeasurementUnit, UnitConversion, Supplier, SupplierMaterial,
+    PurchaseRequisition, PurchaseRequisitionItem, PurchaseOrder, PurchaseOrderItem,
+    GoodsReceipt, GoodsReceiptItem, SalesOrder, SalesOrderItem,
+    DeliveryNote, DeliveryNoteItem, MaterialBatch, StockReservation,
+    MaterialBom, MaterialBomItem,
+)
+
 __all__ = [
     # 基础类
     'BaseModel',

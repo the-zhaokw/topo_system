@@ -90,6 +90,10 @@ def get_materials_bp():
     from api.materials import materials_bp
     return materials_bp
 
+def get_materials_erp_bp():
+    from api.materials_erp import materials_erp_bp
+    return materials_erp_bp
+
 def get_contracts_bp():
     from api.contracts import contracts_bp
     return contracts_bp

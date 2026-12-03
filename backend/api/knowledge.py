@@ -163,11 +163,11 @@ def check_admin():
         user = User.query.get(current_user_id)
         if not user:
             return False
-        # 与全项目保持一致：系统管理员或拥有 admin/manager 职位的用户视为管理员
+        # 仅系统管理员或管理员职位全域放行；部门经理权限由 position.permissions 控制
         if user.is_super_admin:
             return True
         position_info = user.get_position_info()
-        if position_info and (position_info.is_admin or position_info.is_manager):
+        if position_info and position_info.is_admin:
             return True
         return False
     except Exception:

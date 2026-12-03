@@ -127,16 +127,16 @@ def register_request_handlers(app):
     """
     @app.after_request
     def after_request(response):
-        """请求后处理，添加CORS头"""
+        """请求后处理，仅对白名单来源添加CORS头，禁止通配符与 credentials 并用"""
         origin = request.headers.get('Origin')
-        allowed_origins = app.config.get('CORS_ORIGINS', ["*"])
+        allowed_origins = app.config.get('CORS_ORIGINS', [])
         
-        if origin in allowed_origins or allowed_origins == ["*"]:
-            response.headers['Access-Control-Allow-Origin'] = origin if origin else '*'
-            response.headers['Access-Control-Allow-Credentials'] = 'true'
+        if origin and origin in allowed_origins:
+            response.headers['Access-Control-Allow-Origin'] = origin
             response.headers['Access-Control-Allow-Methods'] = 'GET, POST, PUT, DELETE, OPTIONS, PATCH'
             response.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization, X-Requested-With, Accept, Origin'
             response.headers['Access-Control-Max-Age'] = '86400'
+            response.headers['Vary'] = 'Origin'
         
         return response
 
@@ -169,4 +169,6 @@ def init_db_command():
 
 
 if __name__ == '__main__':
-    app.run(debug=True, host='0.0.0.0', port=5000)
+    import os
+    app.run(debug=os.environ.get('FLASK_DEBUG', '').lower() in ('1', 'true', 'yes'),
+            host=os.environ.get('HOST', '0.0.0.0'), port=int(os.environ.get('PORT', '5000')))

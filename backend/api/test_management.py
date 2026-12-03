@@ -4,6 +4,7 @@
 from flask import Blueprint, request, jsonify
 from datetime import datetime
 from utils.time_utils import now_china
+from utils.api_response import clamp_pagination, error_response
 import json
 from flask_jwt_extended import jwt_required, get_jwt_identity
 import logging
@@ -271,9 +272,7 @@ def get_cases_by_suite(suite_id):
         from enhanced_app import TestCaseReview
 
         # 分页参数
-        page = request.args.get('page', 1, type=int)
-        per_page = request.args.get('per_page', 20, type=int)
-        per_page = max(1, min(per_page, 1000))
+        page, per_page = clamp_pagination(request.args.get('page'), request.args.get('per_page'))
 
         query = TestCase.query.filter_by(suite_id=suite_id)
 
@@ -330,11 +329,12 @@ def get_cases_by_suite(suite_id):
             'cases': result,
             'total': total,
             'page': page,
+            'pages': (total + per_page - 1) // per_page,
             'per_page': per_page
         })
     except Exception as e:
         logger.error(f'获取用例列表失败: {str(e)}')
-        return jsonify({'error': '获取用例列表失败'}), 500
+        return error_response('获取用例列表失败', 500)
 
 
 @test_management_bp.route('/cases/<int:case_id>', methods=['GET'])
@@ -782,7 +782,7 @@ def initiate_case_review(case_id):
     except Exception as e:
         db.session.rollback()
         logger.error(f'发起用例评审失败: {str(e)}')
-        return jsonify({'error': str(e)}), 500
+        return error_response('操作失败，请稍后重试', 500)
 
 
 @test_management_bp.route('/cases/<int:case_id>/reviews', methods=['GET'])
@@ -807,7 +807,7 @@ def get_case_reviews(case_id):
         })
     except Exception as e:
         logger.error(f'获取用例评审列表失败: {str(e)}')
-        return jsonify({'error': str(e)}), 500
+        return error_response('操作失败，请稍后重试', 500)
 
 
 def _get_case_review_and_current_step(review_id):
@@ -904,7 +904,7 @@ def approve_case_review(review_id):
     except Exception as e:
         db.session.rollback()
         logger.error(f'用例评审通过失败: {str(e)}')
-        return jsonify({'error': str(e)}), 500
+        return error_response('操作失败，请稍后重试', 500)
 
 
 @test_management_bp.route('/case-reviews/<int:review_id>/reject', methods=['POST'])
@@ -970,7 +970,7 @@ def reject_case_review(review_id):
     except Exception as e:
         db.session.rollback()
         logger.error(f'用例评审驳回失败: {str(e)}')
-        return jsonify({'error': str(e)}), 500
+        return error_response('操作失败，请稍后重试', 500)
 
 
 @test_management_bp.route('/case-reviews/<int:review_id>/cancel', methods=['POST'])
@@ -1025,7 +1025,7 @@ def cancel_case_review(review_id):
     except Exception as e:
         db.session.rollback()
         logger.error(f'撤销用例评审失败: {str(e)}')
-        return jsonify({'error': str(e)}), 500
+        return error_response('操作失败，请稍后重试', 500)
 
 
 @test_management_bp.route('/cases/<int:case_id>/copy', methods=['POST'])

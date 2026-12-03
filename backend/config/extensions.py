@@ -12,6 +12,19 @@ db = SQLAlchemy()
 jwt = JWTManager()
 cors = CORS()
 
+# 已撤销 token 的 jti 集合（进程内）。生产多进程部署时应改为 Redis/DB 持久化。
+_REVOKED_JTIS = set()
+
+
+def revoke_token(jti):
+    """将 token 标记为已撤销，使其后续请求立即失效。"""
+    if jti:
+        _REVOKED_JTIS.add(str(jti))
+
+
+def is_token_revoked(jti):
+    return str(jti) in _REVOKED_JTIS
+
 
 def init_extensions(app):
     """
@@ -48,7 +61,7 @@ def init_extensions(app):
 
     @jwt.token_in_blocklist_loader
     def _check_if_token_revoked(jwt_header, jwt_data):
-        return False
+        return is_token_revoked(jwt_data.get('jti'))
 
     @jwt.revoked_token_loader
     def _revoked_token_callback(jwt_header, jwt_data):

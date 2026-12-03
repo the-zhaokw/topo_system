@@ -1504,17 +1504,22 @@
   background-clip: content-box;
 }
 
-/* 键盘焦点可见性（按钮与输入框不重复描边） */
+/* 键盘焦点可见性：原生控件用轮廓，Element Plus 控件用内阴影环，避免双重描边 */
 :focus-visible {
   outline: 2px solid var(--primary-400);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
 
-.el-button:focus-visible,
+.el-button:focus-visible {
+  outline: 2px solid var(--primary-400);
+  outline-offset: 2px;
+}
+
 .el-input__wrapper:focus-within,
 .el-textarea__inner:focus-visible {
   outline: none;
+  box-shadow: 0 0 0 1px var(--primary-400) inset;
 }
 
 /* 通用页面容器：大屏下避免内容过度拉伸 */

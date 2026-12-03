@@ -5,6 +5,7 @@
 from flask import Blueprint, request, jsonify
 from flask_restful import Api, Resource
 from flask_jwt_extended import jwt_required, get_jwt_identity
+from utils.api_response import clamp_pagination
 from sqlalchemy import or_, and_, func, text
 from datetime import datetime
 
@@ -23,11 +24,14 @@ class GlobalSearchResource(Resource):
         # 查询参数
         keyword = request.args.get('q', '').strip()
         types = request.args.getlist('type')  # bug, project, user, task, material, contract
-        page = request.args.get('page', 1, type=int)
-        per_page = request.args.get('per_page', 20, type=int)
-        
+        page, per_page = clamp_pagination(request.args.get('page'), request.args.get('per_page'))
+
         if not keyword:
-            return {'error': '搜索关键词不能为空'}, 400
+            return {
+                'success': False,
+                'message': '搜索关键词不能为空',
+                'error': '搜索关键词不能为空'
+            }, 400
         
         if not types:
             types = ['bug', 'project', 'user', 'task']

@@ -2258,14 +2258,24 @@ class InventoryCheckResource(Resource):
             
             # 生成盘点单号
             check_number = f"CHK{datetime.now().strftime('%Y%m%d%H%M%S')}"
-            
+            try:
+                check_date = datetime.strptime(data['check_date'], '%Y-%m-%d')
+            except (TypeError, ValueError):
+                check_date = datetime.now()
+            try:
+                from flask_jwt_extended import get_jwt_identity
+                created_by = int(data.get('created_by') or get_jwt_identity())
+            except (TypeError, ValueError):
+                created_by = None
+
             # 创建盘点单
             check = InventoryCheck(
+                check_no=check_number,
                 check_number=check_number,
                 warehouse_id=data['warehouse_id'],
                 check_type=data['check_type'],
-                check_date=datetime.strptime(data['check_date'], '%Y-%m-%d').date(),
-                created_by=data.get('created_by', 'system'),
+                check_date=check_date,
+                created_by=created_by,
                 status='draft'
             )
             

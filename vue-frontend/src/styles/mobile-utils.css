@@ -875,20 +875,24 @@
    ============================================ */
 
 :root {
-  /* 移动端特定变量 */
+  /* 移动端特定变量（默认值） */
   --mobile-font-size-base: 14px;
   --mobile-font-size-sm: 12px;
   --mobile-font-size-lg: 16px;
   --mobile-font-size-xl: 18px;
-  
-  @media screen and (max-width: 768px) {
+}
+
+@media screen and (max-width: 768px) {
+  :root {
     --mobile-font-size-base: 14px;
     --mobile-font-size-sm: 12px;
     --mobile-font-size-lg: 15px;
     --mobile-font-size-xl: 17px;
   }
-  
-  @media screen and (max-width: 480px) {
+}
+
+@media screen and (max-width: 480px) {
+  :root {
     --mobile-font-size-base: 13px;
     --mobile-font-size-sm: 11px;
     --mobile-font-size-lg: 14px;

@@ -51,6 +51,8 @@ export const useUserStore = defineStore('user', {
       if (Array.isArray(cp.denied) && cp.denied.includes(code)) return false
       // 额外权限显式授予
       if (Array.isArray(cp.allowed) && cp.allowed.includes(code)) return true
+      // 与后端 User.check_permission 对齐：职位权限同样授予
+      if (Array.isArray(u.position_permissions) && u.position_permissions.includes(code)) return true
       return false
     },
     /**

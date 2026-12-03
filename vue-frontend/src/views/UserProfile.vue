@@ -249,6 +249,16 @@
           </div>
         </template>
 
+        <el-alert
+          v-if="mustChangePassword"
+          title="需要修改密码"
+          type="warning"
+          description="您的密码已被管理员重置，为保障账号安全，请先修改密码后再使用系统其他功能。"
+          :closable="false"
+          show-icon
+          class="force-change-alert"
+        />
+
         <el-form
           ref="passwordFormRef"
           :model="passwordForm"
@@ -309,6 +319,7 @@
 
 <script setup>
 import { ref, reactive, onMounted, computed } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { useUserStatusStore } from '@/stores/userStatus'
@@ -316,7 +327,12 @@ import { apiService } from '@/services/api'
 import { User, Check, Edit, Delete, UserFilled, Lock, Key, FolderOpened, Warning, CircleCheck, TrendCharts } from '@element-plus/icons-vue'
 
 const userStore = useUserStore()
+const router = useRouter()
 const userStatusStore = useUserStatusStore()
+
+// 是否强制修改密码
+const mustChangePassword = computed(() => !!userStore.currentUser?.must_change_password)
+
 const profileFormRef = ref(null)
 const passwordFormRef = ref(null)
 const fileInput = ref(null)
@@ -529,6 +545,9 @@ const resetPassword = async () => {
       }
     )
 
+    // 记录是否处于强制改密场景
+    const wasForced = !!userStore.currentUser?.must_change_password
+
     await apiService.auth.changePassword({
       current_password: passwordForm.currentPassword,
       new_password: passwordForm.newPassword
@@ -539,7 +558,19 @@ const resetPassword = async () => {
       passwordForm[key] = ''
     })
 
+    // 刷新用户信息，同步清除前端的强制改密标记
+    try {
+      await userStore.fetchCurrentUser()
+    } catch (e) {
+      console.error('刷新用户信息失败:', e)
+    }
+
     ElMessage.success('密码重置成功')
+
+    // 强制改密场景下，修改成功后跳转到工作台
+    if (wasForced) {
+      router.push('/dashboard')
+    }
   } catch (error) {
     if (error !== 'cancel') {
       console.error('重置密码失败:', error)
@@ -1241,6 +1272,10 @@ onMounted(() => {
 
 /* 密码区域 */
 .password-section {
+  margin-bottom: 20px;
+}
+
+.force-change-alert {
   margin-bottom: 20px;
 }
 

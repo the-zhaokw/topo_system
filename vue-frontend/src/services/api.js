@@ -70,6 +70,14 @@ api.interceptors.response.use(
         window.location.href = '/login'
       }
     } else if (error.response?.status === 403) {
+      // 后端强制改密拦截：跳转到个人资料页修改密码，避免页面报一堆 403 却不跳转
+      if (errorData?.code === 'MUST_CHANGE_PASSWORD') {
+        if (window.location.pathname !== '/profile') {
+          ElMessage.warning('请先修改初始密码后再访问系统')
+          window.location.href = '/profile'
+        }
+        return Promise.reject(error)
+      }
       ElMessage.error(error.response?.data?.error || '权限不足，无法执行此操作')
     } else if (error.response?.status === 404) {
       ElMessage.error(error.response?.data?.error || '请求的资源不存在')

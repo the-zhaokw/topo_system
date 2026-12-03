@@ -1,25 +1,12 @@
 <template>
   <div class="activity-list-container">
-    <!-- 页面头部 - 玻璃拟态风格 -->
-    <div class="page-header animate-fade-in-down">
-      <div class="header-bg-decoration">
-        <div class="gradient-orb orb-1"></div>
-        <div class="gradient-orb orb-2"></div>
-      </div>
-      <div class="header-content">
-        <div class="header-title">
-          <div class="title-icon-wrapper">
-            <el-icon class="title-icon"><Clock /></el-icon>
-          </div>
-          <div class="title-text">
-            <h1>活动记录</h1>
-            <p class="subtitle">查看系统中的所有活动记录</p>
-          </div>
-        </div>
-      </div>
-    </div>
+  <ListPageLayout title="活动记录" subtitle="查看系统中的所有活动记录">
+    <template #icon>
+      <el-icon><Clock /></el-icon>
+    </template>
 
     <!-- 统计卡片 -->
+    <template #stats>
     <div class="stats-row animate-fade-in-up delay-100">
       <el-row :gutter="16">
         <el-col :xs="12" :sm="6" :md="6" :lg="6">
@@ -68,7 +55,9 @@
         </el-col>
       </el-row>
     </div>
+    </template>
 
+    <template #filters>
     <div class="filter-section animate-fade-in-up delay-200">
       <el-card class="filter-card glass-card" shadow="hover">
         <template #header>
@@ -166,7 +155,9 @@
         </el-form>
       </el-card>
     </div>
+    </template>
 
+    <template #default>
     <div class="content-section animate-fade-in-up delay-300">
       <el-card class="glass-card" shadow="hover">
         <template #header>
@@ -267,19 +258,22 @@
           </el-table-column>
         </el-table>
 
-        <div class="pagination-section">
-          <el-pagination
-            v-model:current-page="pagination.currentPage"
-            v-model:page-size="pagination.pageSize"
-            :page-sizes="[10, 20, 50, 100]"
-            :total="total"
-            layout="total, sizes, prev, pager, next, jumper"
-            @size-change="handleSizeChange"
-            @current-change="handleCurrentChange">
-          </el-pagination>
-        </div>
       </el-card>
     </div>
+    </template>
+
+    <template #pagination>
+      <el-pagination
+        v-model:current-page="pagination.currentPage"
+        v-model:page-size="pagination.pageSize"
+        :page-sizes="[10, 20, 50, 100]"
+        :total="total"
+        layout="total, sizes, prev, pager, next, jumper"
+        @size-change="handleSizeChange"
+        @current-change="handleCurrentChange">
+      </el-pagination>
+    </template>
+  </ListPageLayout>
 
     <!-- 导出格式选择对话框 -->
     <el-dialog
@@ -327,6 +321,7 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
+import ListPageLayout from '@/components/common/ListPageLayout.vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Refresh, Download, View, Clock, List, CirclePlus, Edit, Calendar, Filter, Document, InfoFilled, CircleCheckFilled } from '@element-plus/icons-vue'
 import { saveAs } from 'file-saver'

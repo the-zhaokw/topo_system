@@ -67,13 +67,15 @@ def migrate():
                 permissions = role_config.get('permissions', [])
                 
                 if permissions == 'all':
+                    # admin 与 manager(总经理) 拥有全部权限：标记为管理员职位
                     perm_json = json.dumps([])
-                    is_admin = role_key == 'admin'
-                    is_manager = role_key in ['admin', 'manager', 'department_manager', 'division_leader']
+                    is_admin = role_key in ('admin', 'manager')
+                    is_manager = False
                 else:
                     perm_json = json.dumps(permissions)
-                    is_admin = role_key == 'admin'
-                    is_manager = role_key in ['admin', 'manager', 'department_manager', 'division_leader']
+                    is_admin = False
+                    # 部门经理仅拥有部门级管理权限，不再等同系统管理员
+                    is_manager = role_key in ('department_manager', 'division_leader')
                 
                 new_position = Position(
                     name=position_name,

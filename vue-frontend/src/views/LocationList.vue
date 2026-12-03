@@ -1,31 +1,18 @@
 <template>
   <div class="location-list-container">
-    <!-- 页面头部 - 玻璃拟态风格 -->
-    <div class="page-header animate-fade-in-down">
-      <div class="header-bg-decoration">
-        <div class="gradient-orb orb-1"></div>
-        <div class="gradient-orb orb-2"></div>
-      </div>
-      <div class="header-content">
-        <div class="header-title">
-          <div class="title-icon-wrapper">
-            <el-icon class="title-icon"><Location /></el-icon>
-          </div>
-          <div class="title-text">
-            <h1>库位管理</h1>
-            <p class="subtitle">管理仓库中的库位信息，支持增删改查</p>
-          </div>
-        </div>
-        <div class="header-actions">
-          <el-button type="primary" @click="openCreateDialog" class="btn-gradient">
-            <el-icon><Plus /></el-icon>
-            新增库位
-          </el-button>
-        </div>
-      </div>
-    </div>
+  <ListPageLayout title="库位管理" subtitle="管理仓库中的库位信息，支持增删改查">
+    <template #icon>
+      <el-icon><Location /></el-icon>
+    </template>
+    <template #actions>
+      <el-button type="primary" @click="openCreateDialog" class="btn-gradient">
+        <el-icon><Plus /></el-icon>
+        新增库位
+      </el-button>
+    </template>
 
     <!-- 统计卡片 -->
+    <template #stats>
     <div class="stats-row animate-fade-in-up delay-100">
       <el-row :gutter="16">
         <el-col :xs="12" :sm="6" :md="6" :lg="6">
@@ -74,8 +61,10 @@
         </el-col>
       </el-row>
     </div>
+    </template>
 
     <!-- 筛选区域 -->
+    <template #filters>
     <div class="filter-section animate-fade-in-up delay-200">
       <el-card class="filter-card glass-card" shadow="hover">
         <template #header>
@@ -116,8 +105,10 @@
         </el-form>
       </el-card>
     </div>
+    </template>
 
     <!-- 内容区域 -->
+    <template #default>
     <div class="content-section animate-fade-in-up delay-300">
       <el-card class="glass-card" shadow="hover">
         <template #header>
@@ -226,19 +217,22 @@
           </el-table-column>
         </el-table>
 
-        <div class="pagination-section">
-          <el-pagination
-            v-model:current-page="currentPage"
-            v-model:page-size="pageSize"
-            :page-sizes="[10, 20, 50, 100]"
-            :total="total"
-            layout="total, sizes, prev, pager, next, jumper"
-            @size-change="handleSizeChange"
-            @current-change="handleCurrentChange">
-          </el-pagination>
-        </div>
       </el-card>
     </div>
+    </template>
+
+    <template #pagination>
+      <el-pagination
+        v-model:current-page="currentPage"
+        v-model:page-size="pageSize"
+        :page-sizes="[10, 20, 50, 100]"
+        :total="total"
+        layout="total, sizes, prev, pager, next, jumper"
+        @size-change="handleSizeChange"
+        @current-change="handleCurrentChange">
+      </el-pagination>
+    </template>
+  </ListPageLayout>
 
     <!-- 新增/编辑库位对话框 -->
     <el-dialog
@@ -361,6 +355,7 @@
 
 <script setup>
 import { ref, reactive, onMounted, computed } from 'vue'
+import ListPageLayout from '@/components/common/ListPageLayout.vue'
 import { ElMessage } from 'element-plus'
 import materialsService from '@/services/materials'
 import { format } from 'date-fns'

@@ -456,6 +456,12 @@ const routes = [
         name: 'UserPermissionTemplates',
         component: () => import('@/views/PermissionTemplates.vue'),
         meta: { requiresAuth: true, allowedRoles: ['admin', 'manager'] }
+      },
+      {
+        path: 'role-permission-matrix',
+        name: 'RolePermissionMatrix',
+        component: () => import('@/views/RolePermissionMatrix.vue'),
+        meta: { requiresAuth: true, allowedRoles: ['admin', 'manager'] }
       }
     ]
   },
@@ -654,6 +660,10 @@ const permissionConfig = {
     allowedRoles: ['admin', 'manager'],
     errorMessage: '权限不足，只有管理员可以访问权限模板管理页面'
   },
+  '/users/role-permission-matrix': {
+    allowedRoles: ['admin', 'manager'],
+    errorMessage: '权限不足，只有管理员可以访问角色权限矩阵页面'
+  },
   '/users': {
     allowedRoles: ['admin', 'manager'],
     errorMessage: '权限不足，只有管理员可以访问用户管理页面'
@@ -770,6 +780,14 @@ function continueHandleRoute(to, next, userStore) {
   // 对于需要认证的页面，检查用户是否已认证
   if (!userStore.isAuthenticated) {
     next('/login')
+    return
+  }
+
+  // 强制修改密码拦截：管理员重置密码后，用户必须修改密码才能访问其他页面
+  // 白名单：/profile（修改密码页面）、/login
+  const forceChangeAllowedPaths = ['/profile', '/login']
+  if (userStore.currentUser?.must_change_password && !forceChangeAllowedPaths.includes(to.path)) {
+    next('/profile')
     return
   }
 

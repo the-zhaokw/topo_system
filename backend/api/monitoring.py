@@ -13,6 +13,8 @@ import os
 import time
 import logging
 import json
+import re
+from utils.api_response import error_response
 
 logger = logging.getLogger(__name__)
 monitoring_bp = Blueprint('monitoring', __name__, url_prefix='/monitoring')
@@ -212,7 +214,7 @@ def get_performance_metrics():
         })
     except Exception as e:
         logger.error(f"获取性能指标错误: {str(e)}")
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return error_response('服务暂时不可用，请稍后重试', 500)
 
 @monitoring_bp.route('/performance/history', methods=['GET'])
 @jwt_required()
@@ -238,7 +240,7 @@ def get_performance_history():
         })
     except Exception as e:
         logger.error(f"获取性能历史错误: {str(e)}")
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return error_response('服务暂时不可用，请稍后重试', 500)
 
 # ==================== 数据库监控 ====================
 @monitoring_bp.route('/database', methods=['GET'])
@@ -253,10 +255,13 @@ def get_database_stats():
         table_stats = []
         
         for table in tables:
+            if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', table):
+                continue
             try:
-                result = db.session.execute(f'SELECT COUNT(*) FROM {table}').scalar()
+                result = db.session.execute(db.text(f'SELECT COUNT(*) FROM "{table}"')).scalar()
                 table_stats.append({'name': table, 'count': result})
-            except:
+            except Exception:
+                logger.warning(f'统计表 {table} 记录数失败', exc_info=True)
                 table_stats.append({'name': table, 'count': 0})
         
         # 获取数据库大小（SQLite）
@@ -273,7 +278,7 @@ def get_database_stats():
         })
     except Exception as e:
         logger.error(f"获取数据库统计错误: {str(e)}")
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return error_response('服务暂时不可用，请稍后重试', 500)
 
 # ==================== API监控 ====================
 @monitoring_bp.route('/api/stats', methods=['GET'])
@@ -308,7 +313,7 @@ def get_api_stats():
         })
     except Exception as e:
         logger.error(f"获取API统计错误: {str(e)}")
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return error_response('服务暂时不可用，请稍后重试', 500)
 
 # ==================== 日志监控 ====================
 @monitoring_bp.route('/logs', methods=['GET'])
@@ -343,7 +348,7 @@ def get_logs():
         })
     except Exception as e:
         logger.error(f"获取日志错误: {str(e)}")
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return error_response('服务暂时不可用，请稍后重试', 500)
 
 # ==================== 告警管理 ====================
 @monitoring_bp.route('/alerts', methods=['GET'])
@@ -380,7 +385,7 @@ def get_alerts():
         })
     except Exception as e:
         logger.error(f"获取告警错误: {str(e)}")
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return error_response('服务暂时不可用，请稍后重试', 500)
 
 @monitoring_bp.route('/alerts', methods=['POST'])
 @jwt_required()
@@ -411,7 +416,7 @@ def create_alert():
         })
     except Exception as e:
         logger.error(f"创建告警错误: {str(e)}")
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return error_response('服务暂时不可用，请稍后重试', 500)
 
 @monitoring_bp.route('/alerts/<alert_id>/resolve', methods=['POST'])
 @jwt_required()
@@ -432,7 +437,7 @@ def resolve_alert(alert_id):
         return jsonify({'success': False, 'error': '告警不存在'}), 404
     except Exception as e:
         logger.error(f"解决告警错误: {str(e)}")
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return error_response('服务暂时不可用，请稍后重试', 500)
 
 def send_alert_notification(alert):
     """发送告警通知"""
@@ -481,7 +486,7 @@ def get_alert_rules():
         })
     except Exception as e:
         logger.error(f"获取告警规则错误: {str(e)}")
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return error_response('服务暂时不可用，请稍后重试', 500)
 
 # ==================== 系统信息 ====================
 @monitoring_bp.route('/system-info', methods=['GET'])
@@ -509,7 +514,7 @@ def get_system_info():
         })
     except Exception as e:
         logger.error(f"获取系统信息错误: {str(e)}")
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return error_response('服务暂时不可用，请稍后重试', 500)
 
 # ==================== 仪表盘 ====================
 @monitoring_bp.route('/dashboard', methods=['GET'])
@@ -535,4 +540,4 @@ def get_monitoring_dashboard():
         })
     except Exception as e:
         logger.error(f"获取仪表盘错误: {str(e)}")
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return error_response('服务暂时不可用，请稍后重试', 500)

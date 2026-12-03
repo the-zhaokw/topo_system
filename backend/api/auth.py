@@ -1,5 +1,5 @@
 from flask import Blueprint, request, jsonify
-from flask_jwt_extended import create_access_token, jwt_required, get_jwt_identity
+from flask_jwt_extended import create_access_token, jwt_required, get_jwt_identity, get_jwt
 from werkzeug.security import check_password_hash, generate_password_hash
 from datetime import datetime, timedelta
 from utils.time_utils import now_china
@@ -10,6 +10,19 @@ import traceback
 logger = logging.getLogger(__name__)
 
 auth_bp = Blueprint('auth', __name__, url_prefix='/auth')
+
+
+def validate_password_strength(password):
+    """统一密码强度校验，返回 (是否通过, 错误信息)。"""
+    if not isinstance(password, str) or len(password) < 8:
+        return False, '密码长度至少为8个字符'
+    if not re.search(r'[a-zA-Z]', password):
+        return False, '密码必须包含至少一个字母'
+    if not re.search(r'\d', password):
+        return False, '密码必须包含至少一个数字'
+    if not re.match(r'^[a-zA-Z0-9]+$', password):
+        return False, '密码只能包含字母和数字'
+    return True, None
 
 # 全局错误处理
 @auth_bp.errorhandler(500)
@@ -113,28 +126,11 @@ def register():
     
     # 验证密码强度
     password = data['password']
-    if len(password) < 8:
+    ok, pwd_error = validate_password_strength(password)
+    if not ok:
         return jsonify({
             'success': False,
-            'error': '密码长度至少为8个字符',
-            'code': 'VALIDATION_ERROR'
-        }), 400
-    if not re.search(r'[a-zA-Z]', password):
-        return jsonify({
-            'success': False,
-            'error': '密码必须包含至少一个字母',
-            'code': 'VALIDATION_ERROR'
-        }), 400
-    if not re.search(r'\d', password):
-        return jsonify({
-            'success': False,
-            'error': '密码必须包含至少一个数字',
-            'code': 'VALIDATION_ERROR'
-        }), 400
-    if not re.match(r'^[a-zA-Z0-9]+$', password):
-        return jsonify({
-            'success': False,
-            'error': '密码只能包含字母和数字',
+            'error': pwd_error,
             'code': 'VALIDATION_ERROR'
         }), 400
     
@@ -168,13 +164,9 @@ def register():
             new_user.username = data['username']
             new_user.email = data['email']
             
-            # 使用客户端传来的salt值
-            salt = data.get('salt')
-            if not salt:
-                # 如果客户端没有提供salt，则生成一个新的
-                import secrets
-                salt = secrets.token_hex(16)
-            new_user.salt = salt
+            # salt 必须由服务端生成，禁止接受客户端传入值（避免弱 salt/设计混乱）
+            import secrets
+            new_user.salt = secrets.token_hex(16)
             
             # 使用User模型的set_password方法设置密码
             new_user.set_password(data['password'])
@@ -209,7 +201,7 @@ def register():
             # 获取职位信息
             try:
                 position_info = new_user.get_position_info()
-                is_admin = new_user.is_super_admin or (position_info and (position_info.is_admin or position_info.is_manager))
+                is_admin = new_user.is_super_admin or (position_info and position_info.is_admin)
             except Exception as pos_err:
                 logger.warning(f"获取职位信息失败: {pos_err}")
                 is_admin = new_user.is_super_admin
@@ -292,6 +284,14 @@ def login():
                     'code': 'AUTHENTICATION_ERROR'
                 }), 401
 
+            # 禁用账号禁止登录（is_active=False 的账号不可获取 token）
+            if not getattr(user, 'is_active', True):
+                return jsonify({
+                    'success': False,
+                    'error': '账号已被禁用，请联系管理员',
+                    'code': 'ACCOUNT_DISABLED'
+                }), 403
+
             # 验证密码
             if not user.check_password(password):
                 return jsonify({
@@ -339,7 +339,7 @@ def login():
             # 获取职位信息
             try:
                 position_info = user.get_position_info()
-                is_admin = user.is_super_admin or (position_info and (position_info.is_admin or position_info.is_manager))
+                is_admin = user.is_super_admin or (position_info and position_info.is_admin)
             except Exception as pos_err:
                 logger.warning(f"获取职位信息失败: {pos_err}")
                 position_info = None
@@ -375,7 +375,8 @@ def login():
                         'updated_at': user.updated_at.isoformat() if user.updated_at else None,
                         'last_login': user.last_login.isoformat() if user.last_login else None,
                         'accessible_modules': user.get_accessible_modules(),
-                        'custom_permissions': user.get_custom_permissions()
+                        'custom_permissions': user.get_custom_permissions(),
+                        'must_change_password': getattr(user, 'must_change_password', False) or False
                     }
                 }
             }), 200
@@ -409,7 +410,7 @@ def get_current_user():
         
         # 获取职位信息
         position_info = user.get_position_info()
-        is_admin = user.is_super_admin or (position_info and (position_info.is_admin or position_info.is_manager))
+        is_admin = user.is_super_admin or (position_info and position_info.is_admin)
 
         return jsonify({
             'success': True,
@@ -439,7 +440,9 @@ def get_current_user():
                     'updated_at': user.updated_at.isoformat() if user.updated_at else None,
                     'last_login': user.last_login.isoformat() if user.last_login else None,
                     'accessible_modules': user.get_accessible_modules(),
-                    'custom_permissions': user.get_custom_permissions()
+                    'custom_permissions': user.get_custom_permissions(),
+                    'position_permissions': (lambda p: __import__('json').loads(p.permissions or '[]') if p else [])(position_info),
+                    'must_change_password': getattr(user, 'must_change_password', False) or False
                 }
             }
         }), 200
@@ -625,10 +628,11 @@ def change_password():
             'code': 'VALIDATION_ERROR'
         }), 400
 
-    if len(new_password) < 6:
+    ok, pwd_error = validate_password_strength(new_password)
+    if not ok:
         return jsonify({
             'success': False,
-            'error': '新密码长度不能少于6位',
+            'error': f'新密码不符合要求：{pwd_error}',
             'code': 'VALIDATION_ERROR'
         }), 400
 
@@ -645,6 +649,11 @@ def change_password():
 
     try:
         user.set_password(new_password)
+        # 密码修改成功后，清除强制修改标记
+        try:
+            user.must_change_password = False
+        except Exception:
+            pass  # 兼容未迁移的数据库
         db.session.commit()
 
         try:
@@ -680,5 +689,12 @@ def logout():
         if user:
             user.status = 'offline'
             db.session.commit()
+
+    # 将当前 token 加入黑名单，防止登出后旧 token 在有效期内继续被使用
+    try:
+        from config.extensions import revoke_token
+        revoke_token(get_jwt().get('jti'))
+    except Exception:
+        pass
 
     return jsonify({'success': True, 'message': '登出成功'}), 200

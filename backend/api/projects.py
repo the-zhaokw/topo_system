@@ -1,7 +1,7 @@
 from flask import Blueprint, request, jsonify
 from datetime import datetime
 from utils.time_utils import now_china
-from utils.api_response import clamp_pagination, pagination_meta, success_response
+from utils.api_response import clamp_pagination, pagination_meta, success_response, error_response
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from sqlalchemy.orm import joinedload
 import logging
@@ -28,7 +28,7 @@ def _check_proj_perm(user, perm_code):
     if user.is_super_admin:
         return True
     pos = user.get_position_info()
-    if pos and (pos.is_admin or pos.is_manager):
+    if pos and pos.is_admin:
         return True
     if user.check_permission(perm_code):
         return True
@@ -1122,7 +1122,7 @@ def get_project_risks(project_id):
 
     project = db.session.query(Project).get(project_id)
     if not project:
-        return jsonify({'error': '项目不存在'}), 404
+        return error_response('项目不存在', 404)
 
     risk_type = request.args.get('risk_type')
     status = request.args.get('status')
@@ -1131,8 +1131,7 @@ def get_project_risks(project_id):
     category = request.args.get('category')
     assigned_to = request.args.get('assigned_to', type=int)
     search = request.args.get('search')
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 20, type=int)
+    page, per_page = clamp_pagination(request.args.get('page'), request.args.get('per_page'))
 
     query = db.session.query(Risk).filter(Risk.project_id == project_id)
 

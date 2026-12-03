@@ -5,6 +5,7 @@ from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from datetime import datetime
 from utils.time_utils import now_china
+from utils.api_response import clamp_pagination, error_response
 import json
 
 work_logs_bp = Blueprint('work_logs', __name__, url_prefix='/work-logs')
@@ -41,8 +42,7 @@ def get_work_logs():
     current_user = User.query.get(current_user_id)
     user_role = current_user.role if current_user else None
 
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 20, type=int)
+    page, per_page = clamp_pagination(request.args.get('page'), request.args.get('per_page'))
     log_date = request.args.get('log_date')
     work_type = request.args.get('work_type')
     status = request.args.get('status')

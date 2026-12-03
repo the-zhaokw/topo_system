@@ -137,17 +137,27 @@
       </template>
       <el-form :model="filters" label-width="80px">
         <el-row :gutter="20">
-          <el-col :xs="24" :sm="12" :md="8" :lg="6">
+          <el-col :xs="24" :sm="12" :md="8" :lg="8">
             <el-form-item label="关键词">
-              <el-input 
-                v-model="filters.keyword" 
-                placeholder="搜索标题或描述"
+              <el-input
+                v-model="filters.keyword"
+                placeholder="标题/描述/评论/标签等，空格分隔多关键词"
                 clearable
                 @clear="handleFilter"
                 @keyup.enter="handleFilter"
               >
                 <template #prefix>
                   <el-icon><Search /></el-icon>
+                </template>
+                <template #append>
+                  <el-select v-model="filters.search_scope" class="search-scope-select" @change="handleFilter">
+                    <el-option label="全局" value="all" />
+                    <el-option label="标题" value="title" />
+                    <el-option label="描述" value="description" />
+                    <el-option label="评论" value="comments" />
+                    <el-option label="标签/模块" value="tags" />
+                    <el-option label="解决方案" value="resolution" />
+                  </el-select>
                 </template>
               </el-input>
             </el-form-item>
@@ -585,6 +595,7 @@ const stats = ref({
 
 const filters = reactive({
   keyword: '',
+  search_scope: 'all',
   status: '',
   severity: '',
   priority: '',
@@ -902,6 +913,7 @@ const filterByStat = (statType) => {
   filters.severity = ''
   filters.priority = ''
   filters.keyword = ''
+  filters.search_scope = 'all'
   filters.version = ''
   filters.module = ''
   filters.issue_type = ''
@@ -942,7 +954,10 @@ const fetchBugs = async () => {
       }
       
       // 添加筛选条件 - 注意：后端期望的参数名是search而不是keyword
-      if (filters.keyword) params.search = filters.keyword
+      if (filters.keyword) {
+        params.search = filters.keyword
+        params.search_scope = filters.search_scope || 'all'
+      }
       if (filters.status) params.status = filters.status
       if (filters.severity) params.severity = filters.severity
       if (filters.priority) params.priority = filters.priority
@@ -1023,6 +1038,7 @@ const resetFilter = () => {
   Object.keys(filters).forEach(key => {
     filters[key] = ''
   })
+  filters.search_scope = 'all'
   filters.filter_type = ''
   pagination.currentPage = 1
   fetchBugs()
@@ -1654,6 +1670,20 @@ onMounted(() => {
 .filter-actions {
   display: flex;
   gap: 8px;
+}
+
+/* 搜索范围选择器：作为输入框 append 控件，保持与输入区同高 */
+.search-scope-select {
+  width: 100px;
+}
+
+.search-scope-select :deep(.el-select__wrapper) {
+  min-height: 30px;
+  box-shadow: none !important;
+}
+
+.search-scope-select :deep(.el-select__placeholder) {
+  font-size: 12px;
 }
 
 /* 批量操作工具栏 */

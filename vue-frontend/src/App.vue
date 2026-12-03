@@ -194,6 +194,10 @@
             <el-icon><CollectionTag /></el-icon>
             <span>权限模板</span>
           </el-menu-item>
+          <el-menu-item v-if="currentUser && canManageModulePerms" index="/users/role-permission-matrix">
+            <el-icon><Grid /></el-icon>
+            <span>角色权限矩阵</span>
+          </el-menu-item>
         </el-sub-menu>
 
         <el-menu-item v-if="currentUser && hasModule('module:settings')" index="/settings">

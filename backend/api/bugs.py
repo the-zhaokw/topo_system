@@ -9,6 +9,7 @@ from io import BytesIO
 from flask import Blueprint, request, jsonify, send_file, make_response
 from datetime import datetime
 from utils.time_utils import now_china
+from utils.api_response import clamp_pagination, pagination_meta
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from logging_decorators import log_api_call, log_business_operation
 from functools import wraps
@@ -32,7 +33,7 @@ def _check_perm(user, perm_code):
     if user.is_super_admin:
         return True
     pos = user.get_position_info()
-    if pos and (pos.is_admin or pos.is_manager):
+    if pos and pos.is_admin:
         return True
     return user.check_permission(perm_code)
 
@@ -156,8 +157,9 @@ def get_bugs():
     reproduce_frequency = request.args.get('reproduce_frequency')
     found_build = request.args.get('found_build')
     test_version = request.args.get('test_version')
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 20, type=int)
+    page, per_page = clamp_pagination(
+        request.args.get('page', 1), request.args.get('per_page', 20)
+    )
     sort = request.args.get('sort', 'created_at')
     order = request.args.get('order', 'desc')
     filter_type = request.args.get('filter_type')
@@ -243,7 +245,53 @@ def get_bugs():
             Bug.status.in_(open_statuses)
         )
     if search:
-        query = query.filter(Bug.title.contains(search) | Bug.description.contains(search))
+        from sqlalchemy import or_
+        # 支持多关键词搜索（空格分隔，AND 逻辑）
+        keywords = [k.strip() for k in search.split() if k.strip()]
+        # 搜索范围：all/title/description/comments/tags/resolution
+        search_scope = request.args.get('search_scope', 'all')
+
+        def comment_matches(keyword):
+            """相关子查询：命中当前缺陷的评论，配合 (commentable_type, commentable_id) 索引。"""
+            return db.session.query(Comment.id).filter(
+                Comment.commentable_type == 'bug',
+                Comment.commentable_id == Bug.id,
+                Comment.content.contains(keyword)
+            ).exists()
+
+        if search_scope == 'comments':
+            # 仅搜索评论内容
+            for keyword in keywords:
+                query = query.filter(comment_matches(keyword))
+        else:
+            # 可搜索的 Bug 字段
+            if search_scope == 'title':
+                search_fields = [Bug.title]
+            elif search_scope == 'description':
+                search_fields = [Bug.description, Bug.reproduce_steps,
+                                 Bug.expected_result, Bug.actual_result]
+            elif search_scope == 'tags':
+                search_fields = [Bug.tags, Bug.module, Bug.version,
+                                 Bug.issue_type, Bug.bug_type]
+            elif search_scope == 'resolution':
+                search_fields = [Bug.resolution, Bug.root_cause,
+                                 Bug.resolution_version, Bug.plan_resolve_version]
+            else:
+                # 全局搜索：跨多个字段
+                search_fields = [
+                    Bug.title, Bug.description, Bug.version, Bug.module,
+                    Bug.tags, Bug.issue_type, Bug.bug_type, Bug.reproduce_steps,
+                    Bug.expected_result, Bug.actual_result, Bug.resolution,
+                    Bug.root_cause, Bug.found_build, Bug.test_version,
+                    Bug.customer_mr_number, Bug.test_case_id
+                ]
+
+            for keyword in keywords:
+                conditions = [field.contains(keyword) for field in search_fields]
+                # 全局搜索时同时匹配评论内容
+                if search_scope == 'all':
+                    conditions.append(comment_matches(keyword))
+                query = query.filter(or_(*conditions))
     if version:
         query = query.filter_by(version=version)
     if module:
@@ -270,41 +318,41 @@ def get_bugs():
     )
     bugs = pagination.items
     
+    # 批量预取关联数据，避免逐行查询用户与项目
+    user_ids = {bug.reported_by for bug in bugs if bug.reported_by}
+    user_ids.update(bug.assigned_to for bug in bugs if bug.assigned_to)
+    project_ids = {bug.project_id for bug in bugs if bug.project_id}
+    users = {
+        user.id: user for user in User.query.filter(User.id.in_(user_ids)).all()
+    } if user_ids else {}
+    projects = {
+        project.id: project for project in Project.query.filter(Project.id.in_(project_ids)).all()
+    } if project_ids else {}
+
+    def display_name(user):
+        return f'{user.first_name or ""} {user.last_name or ""}'.strip() or user.username
+
     # 构建包含关联信息的bug列表
     bug_list = []
     for bug in bugs:
         bug_dict = bug.to_dict()
-        # 添加项目名称
-        if bug.project_id:
-            project = Project.query.get(bug.project_id)
-            bug_dict['project_name'] = project.name if project else '未知项目'
-        else:
-            bug_dict['project_name'] = '未知项目'
-        
-        # 添加创建人名称
-        if bug.reported_by:
-            reporter = User.query.get(bug.reported_by)
-            bug_dict['reporter_name'] = f'{reporter.first_name or ""} {reporter.last_name or ""}'.strip() or reporter.username if reporter else '未知'
-        else:
-            bug_dict['reporter_name'] = '未知'
-        
-        # 添加指派人名称
-        if bug.assigned_to:
-            assignee_user = User.query.get(bug.assigned_to)
-            bug_dict['assignee_name'] = f'{assignee_user.first_name or ""} {assignee_user.last_name or ""}'.strip() or assignee_user.username if assignee_user else '未知'
-        else:
-            bug_dict['assignee_name'] = '未分配'
-        
+        project = projects.get(bug.project_id)
+        bug_dict['project_name'] = project.name if project else '未知项目'
+        reporter = users.get(bug.reported_by)
+        bug_dict['reporter_name'] = display_name(reporter) if reporter else '未知'
+        assignee_user = users.get(bug.assigned_to) if bug.assigned_to else None
+        bug_dict['assignee_name'] = (
+            display_name(assignee_user) if assignee_user
+            else ('未知' if bug.assigned_to else '未分配')
+        )
         bug_list.append(bug_dict)
-    
+
     return jsonify({
         'success': True,
         'message': '获取缺陷列表成功',
         'data': {
             'bugs': bug_list,
-            'total': pagination.total,
-            'page': page,
-            'per_page': per_page
+            **pagination_meta(pagination)
         }
     })
 
@@ -631,6 +679,18 @@ def create_bug_comment(bug_id):
     db.session.commit()
     
     comment_dict = comment.to_dict()
+    
+    # 发送@提及通知（评论发布后触发，失败不影响评论创建结果）
+    try:
+        send_mention_notifications(
+            comment_text=data['content'],
+            comment_id=comment.id,
+            bug_id=bug_id,
+            created_by_user_id=int(current_user_id)
+        )
+    except Exception as mention_err:
+        current_app_logger = logging.getLogger(__name__)
+        current_app_logger.warning(f"发送@提及通知失败（忽略）: {mention_err}")
     
     return jsonify({
         'success': True,
@@ -1646,12 +1706,8 @@ def export_bugs():
             as_attachment=True,
             download_name=filename
         ))
-        # 添加 CORS 头
-        origin = request.headers.get('Origin')
-        if origin:
-            response.headers['Access-Control-Allow-Origin'] = origin
-        else:
-            response.headers['Access-Control-Allow-Origin'] = '*'
+        # CORS 由全局 after_request 白名单统一处理
+        response.headers['Access-Control-Expose-Headers'] = 'Content-Disposition'
         return response
     except Exception as e:
         import logging

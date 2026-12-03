@@ -67,8 +67,16 @@ app = Flask(__name__)
 # 允许不带尾部斜杠的路由（解决CORS预检请求重定向问题）
 app.url_map.strict_slashes = False
 
-# 配置应用
-app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'your-secret-key-change-this')
+# 配置应用（安全：禁止使用硬编码默认密钥，未配置环境变量时每次启动生成随机密钥）
+def _secret_from_env(name, min_length=32):
+    value = os.environ.get(name)
+    if value and len(value) >= min_length:
+        return value
+    import secrets
+    return secrets.token_urlsafe(48)
+
+
+app.config['SECRET_KEY'] = _secret_from_env('SECRET_KEY')
 # 使用绝对路径避免工作目录问题
 _db_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'instance', 'topo_system.db')
 app.config['SQLALCHEMY_DATABASE_URI'] = os.environ.get('DATABASE_URL', f'sqlite:///{_db_path}')
@@ -82,7 +90,7 @@ app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {
     'pool_pre_ping': True,      # 每次使用连接前检测有效性，避免失效连接
     'pool_recycle': 3600,        # 每小时回收连接，防止长时间持有
 }
-app.config['JWT_SECRET_KEY'] = os.environ.get('JWT_SECRET_KEY', 'jwt-secret-key-change-this')
+app.config['JWT_SECRET_KEY'] = _secret_from_env('JWT_SECRET_KEY')
 app.config['JWT_ACCESS_TOKEN_EXPIRES'] = timedelta(hours=24)
 app.config['JWT_TOKEN_LOCATION'] = ['headers']
 app.config['JWT_HEADER_NAME'] = 'Authorization'
@@ -112,47 +120,97 @@ def serve_upload(filename):
 
 # 注意：db 和 jwt 已从 config.extensions 导入，init_extensions 函数也从该模块导入
 
-# 配置CORS - 更全面的CORS配置
+# CORS 来源白名单：默认仅本地开发前端；生产通过 CORS_ORIGINS 环境变量显式配置
+ALLOWED_ORIGINS = [o.strip() for o in os.environ.get(
+    'CORS_ORIGINS',
+    'http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000,http://127.0.0.1:5173'
+).split(',') if o.strip()]
+
 cors = CORS(app, resources={
     r"/api/*": {
-        "origins": ["*"],  # 开发环境允许所有来源
+        "origins": ALLOWED_ORIGINS,
         "methods": ["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"],
         "allow_headers": ["Content-Type", "Authorization", "X-Requested-With", "Accept", "Origin"],
-        "supports_credentials": False,  # 允许所有来源时关闭 credentials
+        "supports_credentials": False,
         "max_age": 86400,
-        "send_wildcard": True,
+        "send_wildcard": False,
         "automatic_options": True
     },
     r"/auth/*": {
-        "origins": ["*"],  # 开发环境允许所有来源
+        "origins": ALLOWED_ORIGINS,
         "methods": ["GET", "POST", "OPTIONS"],
         "allow_headers": ["Content-Type", "Authorization", "X-Requested-With", "Accept", "Origin"],
-        "supports_credentials": False,  # 允许所有来源时关闭 credentials
+        "supports_credentials": False,
         "max_age": 86400
     },
     r"/uploads/*": {
-        "origins": ["*"],  # 开发环境允许所有来源
+        "origins": ALLOWED_ORIGINS,
         "methods": ["GET", "POST", "OPTIONS"],
         "allow_headers": ["Content-Type", "Authorization", "X-Requested-With", "Accept", "Origin"],
-        "supports_credentials": False,  # 允许所有来源时关闭 credentials
+        "supports_credentials": False,
         "max_age": 86400
     }
 })
 
-# 手动添加CORS headers to ensure they're always present
 @app.after_request
 def after_request(response):
+    """仅对白名单来源回显 CORS 头，且绝不返回 Access-Control-Allow-Credentials: true。"""
     origin = request.headers.get('Origin')
-    allowed_origins = ["*"]  # 开发环境允许所有来源
-
-    if origin in allowed_origins or allowed_origins == ["*"]:
-        response.headers['Access-Control-Allow-Origin'] = origin if origin else '*'
-        response.headers['Access-Control-Allow-Credentials'] = 'true'
+    if origin and origin in ALLOWED_ORIGINS:
+        response.headers['Access-Control-Allow-Origin'] = origin
         response.headers['Access-Control-Allow-Methods'] = 'GET, POST, PUT, DELETE, OPTIONS, PATCH'
         response.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization, X-Requested-With, Accept, Origin'
+        response.headers['Access-Control-Expose-Headers'] = 'Content-Disposition'
         response.headers['Access-Control-Max-Age'] = '86400'
-
+        response.headers['Vary'] = 'Origin'
     return response
+
+
+# 强制改密：后端全局拦截，避免仅靠前端路由守卫被绕过（Postman/直接调 API）
+_MUST_CHANGE_ALLOWED_PATHS = {
+    '/api/auth/change-password',
+    '/api/auth/logout',
+    '/api/auth/me',
+    '/api/auth/login',
+    '/api/auth/register',
+    '/auth/change-password',
+    '/auth/logout',
+    '/auth/me',
+    '/auth/login',
+    '/auth/register',
+    '/health',
+}
+
+
+@app.before_request
+def enforce_password_change():
+    """must_change_password=True 时，仅允许改密/登出/查看当前用户等白名单接口。"""
+    if request.method == 'OPTIONS':
+        return None
+    if request.path.rstrip('/') in _MUST_CHANGE_ALLOWED_PATHS:
+        return None
+    # 静态资源与上传文件不受限
+    if request.path.startswith(('/uploads/', '/static/')):
+        return None
+
+    try:
+        from flask_jwt_extended import verify_jwt_in_request, get_jwt_identity
+        if not verify_jwt_in_request(optional=True):
+            return None
+        user_id = get_jwt_identity()
+        if not user_id:
+            return None
+        user = db.session.query(User).get(int(user_id))
+        if user and getattr(user, 'must_change_password', False):
+            return jsonify({
+                'success': False,
+                'error': '请先修改初始密码后再访问系统',
+                'code': 'MUST_CHANGE_PASSWORD'
+            }), 403
+    except Exception:
+        # 强制改密检查失败不应阻断正常业务（如 token 无效交由路由层处理）
+        pass
+    return None
 
 # 全局数据库实例获取函数
 def get_db_instance():
@@ -170,7 +228,7 @@ def get_db_instance():
 #     DIVISION_LEADER = "division_leader"
 
 # 直接在enhanced_app.py中定义所有模型类，避免循环导入和表定义冲突
-from sqlalchemy import Column, Integer, String, DateTime, Boolean, Text, ForeignKey, Enum as SQLEnum, Float, Date, Table
+from sqlalchemy import Column, Integer, String, DateTime, Boolean, Text, ForeignKey, Enum as SQLEnum, Float, Date, Table, UniqueConstraint
 from sqlalchemy.orm import relationship, backref
 from datetime import datetime
 import enum
@@ -343,6 +401,7 @@ class User(db.Model):
     custom_permissions = Column(Text, default='{}')  # 用户自定义权限（JSON格式）
     is_super_admin = Column(Boolean, default=False)  # 是否为系统管理员（拥有所有系统权限，不可被修改）
     accessible_modules = Column(Text, default=None)  # 用户可见的大功能模块编码列表（JSON 数组），空表示使用系统默认
+    must_change_password = Column(Boolean, default=False)  # 是否强制修改密码（管理员重置后置为 True）
 
     # 关系
     projects = relationship("ProjectMember", back_populates="user", cascade="all, delete-orphan")
@@ -364,13 +423,11 @@ class User(db.Model):
         return Position.query.filter_by(name=self.position).first()
 
     def is_system_admin(self):
-        """是否为系统管理员（可查看所有部门）
+        """是否为系统管理员（可查看所有部门）。
 
-        系统管理员包括：
-        1. 系统管理员（is_super_admin=True）- 拥有所有系统权限
-        2. 管理员用户（is_admin=True）
-        3. 拥有管理员职位的用户（Position.is_admin=True）
-        4. 拥有经理职位的用户（Position.is_manager=True）
+        系统管理员仅包括：is_super_admin / is_admin / Position.is_admin。
+        部门经理（Position.is_manager）拥有的是部门级管理权限，
+        其可见范围由 position.permissions 精确控制，不再全域放行。
         """
         if self.is_super_admin:
             return True
@@ -378,7 +435,7 @@ class User(db.Model):
             return True
         position_info = self.get_position_info()
         if position_info:
-            return position_info.is_admin or position_info.is_manager
+            return bool(position_info.is_admin)
         return False
 
     def is_department_manager(self):
@@ -401,17 +458,13 @@ class User(db.Model):
         return False
 
     def has_permission(self, required_role):
-        """检查用户权限 - 基于职位"""
+        """检查用户权限 - 基于职位（部门经理不再自动全域放行）"""
         if self.is_super_admin:
             return True
 
         position_info = self.get_position_info()
         if position_info:
-            if position_info.is_admin:
-                return True
-            if position_info.is_manager:
-                return True
-            return False
+            return bool(position_info.is_admin)
 
         return False
 
@@ -435,13 +488,17 @@ class User(db.Model):
         self.custom_permissions = json.dumps(permissions_dict)
 
     def check_permission(self, permission_code):
-        """综合检查用户是否有特定权限（结合职位权限和自定义权限）- 完全基于职位"""
+        """综合检查用户是否有特定权限（结合职位权限和自定义权限）。
+
+        部门经理（is_manager）不再自动放行全部权限，
+        仅按其 position.permissions 中显式列出的权限授权。
+        """
         if self.is_super_admin:
             return True
 
         position_info = self.get_position_info()
         if position_info:
-            if position_info.is_admin or position_info.is_manager:
+            if position_info.is_admin:
                 return True
 
             import json
@@ -914,7 +971,10 @@ class Project(db.Model):
 class ProjectMember(db.Model):
     """项目成员模型"""
     __tablename__ = 'project_members'
-    __table_args__ = {'extend_existing': True}
+    __table_args__ = (
+        UniqueConstraint('project_id', 'user_id', name='uq_project_members_project_user'),
+        {'extend_existing': True},
+    )
 
     id = Column(Integer, primary_key=True)
     project_id = Column(Integer, ForeignKey('projects.id'), nullable=False)
@@ -1933,10 +1993,14 @@ class InventoryCheck(db.Model):
 
     id = Column(Integer, primary_key=True)
     check_no = Column(String(50), unique=True, nullable=False)  # 盘点单号
+    check_number = Column(String(50), unique=True)  # 兼容盘点API的单号字段
     check_date = Column(DateTime, default=datetime.utcnow)  # 盘点日期
     warehouse_id = Column(Integer, ForeignKey('warehouses.id'))  # 仓库ID
+    check_type = Column(String(20), default='full')  # full全盘 / cycle循环盘点
     status = Column(String(20), default='pending')  # 盘点状态
     total_items = Column(Integer, default=0)  # 盘点总项数
+    checked_items = Column(Integer, default=0)  # 已盘点项数
+    completed_at = Column(DateTime)  # 完成时间
     total_quantity = Column(Float, default=0.0)  # 盘点总数量
     variance_quantity = Column(Float, default=0.0)  # 差异数量
     variance_amount = Column(Float, default=0.0)  # 差异金额
@@ -1955,10 +2019,14 @@ class InventoryCheck(db.Model):
         return {
             'id': self.id,
             'check_no': self.check_no,
+            'check_number': self.check_number,
             'check_date': self.check_date.isoformat() if self.check_date else None,
             'warehouse_id': self.warehouse_id,
+            'check_type': self.check_type,
             'status': self.status,
             'total_items': self.total_items,
+            'checked_items': self.checked_items,
+            'completed_at': self.completed_at.isoformat() if self.completed_at else None,
             'total_quantity': self.total_quantity,
             'variance_quantity': self.variance_quantity,
             'variance_amount': self.variance_amount,
@@ -1980,6 +2048,9 @@ class InventoryCheckDetail(db.Model):
     location_id = Column(Integer, ForeignKey('locations.id'), nullable=False)  # 库位ID
     system_quantity = Column(Float, default=0.0)  # 系统数量
     actual_quantity = Column(Float, default=0.0)  # 实际数量
+    difference = Column(Float, default=0.0)  # 实数差异（兼容盘点API）
+    checked_by = Column(String(50))  # 盘点执行人
+    checked_at = Column(DateTime)  # 盘点时间
     variance_quantity = Column(Float, default=0.0)  # 差异数量
     unit_cost = Column(Float, default=0.0)  # 单位成本
     variance_amount = Column(Float, default=0.0)  # 差异金额
@@ -2002,6 +2073,9 @@ class InventoryCheckDetail(db.Model):
             'location_id': self.location_id,
             'system_quantity': self.system_quantity,
             'actual_quantity': self.actual_quantity,
+            'difference': self.difference,
+            'checked_by': self.checked_by,
+            'checked_at': self.checked_at.isoformat() if self.checked_at else None,
             'variance_quantity': self.variance_quantity,
             'unit_cost': self.unit_cost,
             'variance_amount': self.variance_amount,
@@ -3474,8 +3548,11 @@ class KnowledgeAttachment(db.Model):
 
 def init_models():
     """初始化模型类（现在所有模型都在这里定义）"""
-    # 模型已经直接定义，无需额外初始化
-    pass
+    # 导入 ERP 物料扩展模型，确保 db.create_all() 能创建对应表
+    try:
+        import models.materials_erp  # noqa: F401
+    except ImportError as e:
+        logger.warning(f"导入ERP物料扩展模型失败: {e}")
 
 # 文件上传辅助函数
 ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif', 'webp'}
@@ -3640,7 +3717,7 @@ def register_api_blueprints():
     
     # 导入 api_bp 和所有获取子蓝图的函数
     from restful_api import (
-        api_bp, get_avatar_bp, get_auth_bp, get_bugs_bp, get_materials_bp,
+        api_bp, get_avatar_bp, get_auth_bp, get_bugs_bp, get_materials_bp, get_materials_erp_bp,
         get_contracts_bp, get_projects_bp, get_statistics_bp, get_users_bp,
         get_notifications_bp, get_attendance_bp, get_system_bp, get_activities_bp,
         get_work_logs_bp, get_bug_statistics_bp, get_delivery_tracking_bp,
@@ -3657,6 +3734,7 @@ def register_api_blueprints():
         (get_auth_bp, None),
         (get_bugs_bp, None),
         (get_materials_bp, None),
+        (get_materials_erp_bp, None),
         (get_contracts_bp, None),
         (get_projects_bp, None),
         (get_statistics_bp, None),
@@ -3733,8 +3811,8 @@ def register_api_blueprints():
             'code': 'UNHANDLED_ERROR'
         }), 500
 
-# 注意：API 蓝图在 if __name__ == '__main__': 块中注册
-# 对于 WSGI 服务器，请在 wsgi.py 中调用 register_api_blueprints()
+# 注意：API 蓝图在 start_app() / run_app.py 中注册
+# 对于 WSGI 服务器，请在入口中依次调用 register_api_blueprints()、init_extensions(app)、init_db()
 
 # 邮件通知功能
 def send_email_notification(to_email, subject, body, html_body=None):
@@ -3885,12 +3963,21 @@ hi， {user.username}，
 
 # 提取@提及
 def extract_mentions(text):
-    """从文本中提取@提及的用户名"""
+    """从文本中提取@提及的用户名（去重，保持顺序）"""
     import re
-    # 匹配 @username 格式
-    pattern = r'@(\w+)'
+    if not text:
+        return []
+    # 匹配 @username 格式：支持字母、数字、下划线、点、连字符及中文用户名
+    pattern = r'@([A-Za-z0-9_.\-\u4e00-\u9fa5]+)'
     mentions = re.findall(pattern, text)
-    return mentions
+    # 去重并保持顺序
+    seen = set()
+    unique_mentions = []
+    for mention in mentions:
+        if mention not in seen:
+            seen.add(mention)
+            unique_mentions.append(mention)
+    return unique_mentions
 
 # 发送@提及通知
 def send_mention_notifications(comment_text, comment_id, bug_id, created_by_user_id):
@@ -4173,6 +4260,33 @@ def migrate_database():
                     db.session.rollback()
                     logger.warning(f"添加列 remarks 失败（可能已存在）: {str(e)}")
 
+        # 盘点单/明细兼容列（历史库字段与盘点API不一致）
+        for table_name, columns in {
+            'inventory_checks': {
+                'check_number': 'VARCHAR(50)',
+                'check_type': "VARCHAR(20) DEFAULT 'full'",
+                'checked_items': 'INTEGER DEFAULT 0',
+                'completed_at': 'DATETIME',
+            },
+            'inventory_check_details': {
+                'difference': 'FLOAT DEFAULT 0',
+                'checked_by': 'VARCHAR(50)',
+                'checked_at': 'DATETIME',
+            },
+        }.items():
+            if inspector.has_table(table_name):
+                existing_columns = [col['name'] for col in inspector.get_columns(table_name)]
+                for col_name, col_type in columns.items():
+                    if col_name not in existing_columns:
+                        try:
+                            db.session.execute(db.text(
+                                f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_type}"))
+                            db.session.commit()
+                            logger.info(f"数据库迁移成功：已添加缺失列 {col_name} 到 {table_name} 表")
+                        except Exception as e:
+                            db.session.rollback()
+                            logger.warning(f"添加列 {table_name}.{col_name} 失败（可能已存在）: {str(e)}")
+
         # 迁移部门和职位数据到新表
         if inspector.has_table('users') and inspector.has_table('departments'):
             try:
@@ -4423,19 +4537,17 @@ def get_jwt_identity():
     from flask_jwt_extended import get_jwt_identity as jwt_identity_func
     return jwt_identity_func()
 
-# 主应用入口
-if __name__ == '__main__':
-    # 初始化扩展
+def start_app():
+    """初始化扩展/数据库/路由并启动开发服务器。
+
+    实际调用放在模块末尾，确保 create_all() 执行时所有模型类都已定义。
+    WSGI 入口可自行调用 init_extensions/init_db/register_api_blueprints。
+    """
     init_extensions(app)
-    
-    # 初始化数据库
     init_db()
-    
-    # 注册API路由（如果尚未注册）
     register_api_blueprints()
-    
-    # 启动应用
-    app.run(debug=True, host='0.0.0.0', port=5000)
+    app.run(debug=os.environ.get('FLASK_DEBUG', '').lower() in ('1', 'true', 'yes'),
+            host=os.environ.get('HOST', '0.0.0.0'), port=int(os.environ.get('PORT', '5000')))
 
 
 
@@ -4565,5 +4677,8 @@ class KnowledgeComment(db.Model):
 
 
 # ==================== 知识库增强模型结束 ====================
+
+if __name__ == '__main__':
+    start_app()
 
 # 注意：API 蓝图在 if __name__ == '__main__': 块中注册，以避免循环导入问题

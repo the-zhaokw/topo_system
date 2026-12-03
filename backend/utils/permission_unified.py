@@ -41,7 +41,11 @@ def _get_current_user():
 
 
 def is_system_admin(user):
-    """是否为系统/职位级管理员（用于超级放行）。"""
+    """是否为系统级管理员（用于超级放行）。
+
+    注意：部门经理（Position.is_manager）不再自动等同于系统管理员，
+    其权限由 position.permissions 精确控制，避免最小权限原则被破坏。
+    """
     if not user:
         return False
     if getattr(user, 'is_super_admin', False):
@@ -50,7 +54,7 @@ def is_system_admin(user):
         return True
     try:
         pos = user.get_position_info()
-        if pos and (pos.is_admin or pos.is_manager):
+        if pos and pos.is_admin:
             return True
     except Exception:
         pass

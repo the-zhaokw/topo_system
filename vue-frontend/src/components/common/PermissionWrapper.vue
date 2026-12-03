@@ -6,8 +6,8 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
-import { useUserStore } from '@/store/user'
+import { computed } from 'vue'
+import { useUserStore } from '@/stores/user'
 
 const props = defineProps({
   roles: {
@@ -35,22 +35,19 @@ const hasPermission = computed(() => {
     return true
   }
 
-  const userRoles = userStore.userInfo?.roles || []
-  const userPermissions = userStore.userInfo?.permissions || []
+  const user = userStore.currentUser
+  if (!user) return false
+  // 与 stores/user.js 的权限判断保持一致：超管/管理员放行
+  if (userStore.isSuperAdmin) return true
 
+  // role 现在由 position 承担；若后端仍返回 role 则兼容判断
+  const userRole = user.role || user.position || ''
   if (props.roles.length > 0) {
-    if (props.requireAll) {
-      return props.roles.every(role => userRoles.includes(role))
-    } else {
-      return props.roles.some(role => userRoles.includes(role))
-    }
+    const matched = props.roles.some(role => role === userRole || role === user.role)
+    return props.requireAll ? matched && props.roles.every(role => role === userRole || role === user.role) : matched
   }
 
-  if (props.permission) {
-    return userPermissions.includes(props.permission)
-  }
-
-  return true
+  return props.permission ? userStore.hasPermission(props.permission) : true
 })
 
 const fallback = computed(() => props.fallbackSlot)

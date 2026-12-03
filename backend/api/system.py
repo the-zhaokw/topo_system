@@ -6,6 +6,11 @@ import os
 import shutil
 import json
 from flask_jwt_extended import jwt_required, get_jwt_identity
+import re
+import logging
+from utils.api_response import error_response
+
+logger = logging.getLogger(__name__)
 
 # 统一权限系统
 from utils.permission_unified import (
@@ -85,7 +90,7 @@ def create_backup():
         
         # 检查权限
         if current_user.role != 'admin':
-            return jsonify({'error': '无权限执行此操作'}), 403
+            return error_response('无权限执行此操作', 403)
         
         with app.app_context():
             # 获取数据库路径
@@ -135,7 +140,7 @@ def list_backups():
         current_user = User.query.get(int(current_user_id))
         
         if current_user.role != 'admin':
-            return jsonify({'error': '无权限执行此操作'}), 403
+            return error_response('无权限执行此操作', 403)
         
         backup_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'backups')
         
@@ -174,7 +179,7 @@ def download_backup(filename):
         current_user = User.query.get(int(current_user_id))
         
         if current_user.role != 'admin':
-            return jsonify({'error': '无权限执行此操作'}), 403
+            return error_response('无权限执行此操作', 403)
         
         backup_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'backups')
         filepath = os.path.join(backup_dir, filename)
@@ -200,7 +205,7 @@ def delete_backup(filename):
         current_user = User.query.get(int(current_user_id))
         
         if current_user.role != 'admin':
-            return jsonify({'error': '无权限执行此操作'}), 403
+            return error_response('无权限执行此操作', 403)
         
         backup_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'backups')
         filepath = os.path.join(backup_dir, filename)
@@ -269,7 +274,7 @@ def get_config():
         current_user = User.query.get(int(current_user_id))
         
         if current_user.role != 'admin':
-            return jsonify({'error': '无权限执行此操作'}), 403
+            return error_response('无权限执行此操作', 403)
         
         config = load_config()
         # 隐藏敏感信息
@@ -292,7 +297,7 @@ def update_config():
         current_user = User.query.get(int(current_user_id))
         
         if current_user.role != 'admin':
-            return jsonify({'error': '无权限执行此操作'}), 403
+            return error_response('无权限执行此操作', 403)
         
         data = request.get_json()
         
@@ -342,7 +347,7 @@ def integrity_check():
         current_user = User.query.get(int(current_user_id))
         
         if current_user.role != 'admin':
-            return jsonify({'error': '无权限执行此操作'}), 403
+            return error_response('无权限执行此操作', 403)
         
         with app.app_context():
             db = get_db()
@@ -356,8 +361,11 @@ def integrity_check():
             tables = [row[0] for row in result]
             
             for table in tables:
+                if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', table):
+                    results['issues'].append({'table': table, 'issue': '非法表名，已跳过'})
+                    continue
                 try:
-                    count_result = db.session.execute(db.text(f"SELECT COUNT(*) FROM {table}"))
+                    count_result = db.session.execute(db.text(f'SELECT COUNT(*) FROM "{table}"'))
                     count = count_result.scalar()
                     
                     results['tables'].append({
@@ -375,8 +383,9 @@ def integrity_check():
             
             return jsonify(results), 200
             
-    except Exception as e:
-        return jsonify({'error': f'检查失败: {str(e)}'}), 500
+    except Exception:
+        logger.exception('数据库检查失败')
+        return error_response('数据库检查失败，请稍后重试', 500)
 
 
 @system_bp.route('/test-email', methods=['POST'])
@@ -389,7 +398,7 @@ def test_email():
         current_user = User.query.get(int(current_user_id))
         
         if current_user.role != 'admin':
-            return jsonify({'error': '无权限执行此操作'}), 403
+            return error_response('无权限执行此操作', 403)
         
         data = request.get_json()
         test_email_addr = data.get('email')

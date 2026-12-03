@@ -5,6 +5,7 @@ import re
 import logging
 from datetime import datetime
 from utils.time_utils import now_china
+from utils.api_response import clamp_pagination, error_response
 from logging_config import get_log_manager
 from logging_decorators import log_api_call, log_business_operation
 
@@ -12,18 +13,8 @@ logger = logging.getLogger(__name__)
 
 users_bp = Blueprint('users', __name__, url_prefix='/users')
 
-@users_bp.after_request
-def add_cors_headers(response):
-    """为所有响应添加CORS头"""
-    origin = request.headers.get('Origin')
-    if origin:
-        response.headers['Access-Control-Allow-Origin'] = origin
-    else:
-        response.headers['Access-Control-Allow-Origin'] = 'http://localhost:3000'
-    response.headers['Access-Control-Allow-Methods'] = 'GET, POST, PUT, DELETE, OPTIONS'
-    response.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization, X-Requested-With'
-    response.headers['Access-Control-Allow-Credentials'] = 'true'
-    return response
+# CORS 由 enhanced_app.py 的全局 after_request 按来源白名单统一处理，
+# 禁止在此回显任意 Origin 或返回 Access-Control-Allow-Credentials，避免跨域凭证绕过。
 
 # 延迟导入数据库和装饰器，模型延迟导入以避免循环导入
 def get_db():
@@ -50,23 +41,36 @@ def get_db_and_models_with_notification():
     from enhanced_app import db, User, UserRole, create_audit_log, Notification
     return db, User, UserRole, create_audit_log, Notification
 
+
+def _is_privileged(user):
+    """是否为管理员：仅超管或管理员职位，部门经理不再自动等同于系统管理员。"""
+    if not user:
+        return False
+    if user.is_super_admin or user.is_admin:
+        return True
+    pos = user.get_position_info()
+    return bool(pos and pos.is_admin)
+
+
+def _is_self_or_admin(current_user, target_user_id):
+    """仅本人或管理员可操作。"""
+    return bool(current_user and (current_user.id == target_user_id or _is_privileged(current_user)))
+
 # =============================================================================
 # 模块权限管理（细分权限）相关辅助函数
 # =============================================================================
 def _check_module_perm(user, perm_code):
-    """校验用户是否可执行模块权限管理的某项操作
+    """校验用户是否可执行模块权限管理的某项操作。
 
-    规则：
-    - 系统管理员（is_super_admin=True）放行
-    - 职位是 admin/manager 放行
-    - 否则要求 check_permission(perm_code) 为 True
+    权限管理属于高敏感操作：仅超管或管理员职位放行，
+    部门经理（is_manager）不再自动等同系统管理员。
     """
     if not user:
         return False
-    if user.is_super_admin:
+    if user.is_super_admin or user.is_admin:
         return True
     pos = user.get_position_info()
-    if pos and (pos.is_admin or pos.is_manager):
+    if pos and pos.is_admin:
         return True
     return user.check_permission(perm_code)
 
@@ -89,12 +93,12 @@ def get_users():
     if not current_user:
         log_manager = get_log_manager()
         log_manager.log_error('get_users_user_not_found', f"用户不存在: {current_user_id}")
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
     
     # 权限检查：所有已登录用户都可以查看用户列表（用于选择指派人等场景）
     # 但普通用户只能看到基本用户信息（不包含敏感字段）
     position_info = current_user.get_position_info()
-    is_admin = current_user.is_super_admin or (position_info and (position_info.is_admin or position_info.is_manager))
+    is_admin = current_user.is_super_admin or (position_info and position_info.is_admin)
 
     # 使用增强日志系统记录请求
     try:
@@ -113,8 +117,7 @@ def get_users():
         logger.error(f"获取用户列表请求日志记录失败: {str(e)}")
 
     # 获取查询参数
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 20, type=int)
+    page, per_page = clamp_pagination(request.args.get('page'), request.args.get('per_page'))
     department = request.args.get('department')
     position = request.args.get('position')
     is_active = request.args.get('is_active')
@@ -227,12 +230,12 @@ def search_users():
     # 获取当前用户
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     # 权限检查：只有管理员可以搜索用户
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and (position_info.is_admin or position_info.is_manager))):
-        return jsonify({'error': '权限不足'}), 403
+    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+        return error_response('权限不足', 403)
     
     query = request.args.get('q', '').strip()
     
@@ -276,7 +279,7 @@ def get_approvers():
     # 获取当前用户
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
     
     # 获取所有活跃用户作为审批人选项
     users = db.session.query(User).filter_by(is_active=True).order_by(User.username).all()
@@ -308,18 +311,18 @@ def get_user(user_id):
     # 获取当前用户
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     # 权限检查：只能查看自己的信息或管理员可以查看所有
     position_info = current_user.get_position_info()
-    is_admin = current_user.is_super_admin or (position_info and (position_info.is_admin or position_info.is_manager))
+    is_admin = current_user.is_super_admin or (position_info and position_info.is_admin)
     if current_user_id != user_id and not is_admin:
-        return jsonify({'error': '权限不足'}), 403
+        return error_response('权限不足', 403)
 
     # 获取目标用户
     user = db.session.query(User).get(user_id)
     if not user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     # 获取用户的实际在线状态
     online_status = user.get_online_status()
@@ -365,15 +368,15 @@ def get_user_home(user_id):
 
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    is_admin = current_user.is_super_admin or (position_info and (position_info.is_admin or position_info.is_manager))
+    is_admin = current_user.is_super_admin or (position_info and position_info.is_admin)
     is_self = current_user_id == user_id
 
     user = db.session.query(User).get(user_id)
     if not user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     # 获取用户的实际在线状态
     online_status = user.get_online_status()
@@ -521,7 +524,7 @@ def update_user_status(user_id):
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
     
     # 只能更新自己的状态
     if current_user_id != user_id:
@@ -540,7 +543,7 @@ def update_user_status(user_id):
     
     user = db.session.query(User).get(user_id)
     if not user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
     
     try:
         user.status = new_status
@@ -571,7 +574,7 @@ def update_user_activity(user_id):
     try:
         user = db.session.query(User).get(user_id)
         if not user:
-            return jsonify({'error': '用户不存在'}), 404
+            return error_response('用户不存在', 404)
 
         user.update_activity()
         db.session.commit()
@@ -603,12 +606,12 @@ def create_user():
     # 获取当前用户
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     # 权限检查：只有管理员可以创建用户
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and (position_info.is_admin or position_info.is_manager))):
-        return jsonify({'error': '权限不足'}), 403
+    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+        return error_response('权限不足', 403)
 
     # 使用增强日志系统记录请求
     try:
@@ -645,29 +648,24 @@ def create_user():
         log_manager.log_error('create_user_validation_error', f"邮箱格式不正确: {data['email']}")
         return jsonify({'error': '邮箱格式不正确'}), 400
     
-    # 职位处理 - 如果职位不存在则自动创建
+    # 职位处理 - 如果职位不存在则自动创建（修复：禁止按名称子串匹配自动提权）
     position = data.get('position', '')
     if position:
         position_obj = db.session.query(Position).filter_by(name=position).first()
+        # 仅超管可分配管理员/经理职位，防止管理员被越权创建
+        if position_obj and (position_obj.is_admin or position_obj.is_manager) and not current_user.is_super_admin:
+            return jsonify({'error': '权限不足，仅超级管理员可分配管理员或经理职位'}), 403
         if not position_obj:
+            # 自动创建的职位一律为普通职位；管理员/经理职位必须通过权限管理接口显式创建
             try:
-                # 判断职位是否为管理员或经理
-                admin_position_names = ['admin', 'manager', 'administrator', '系统管理员', '经理', '管理员', '部门经理']
-                manager_position_names = ['manager', 'project_manager', 'department_manager', '经理', '项目经理', '部门经理', '主管']
-                position_lower = position.lower()
-                is_admin = any(admin_name in position_lower or position_lower in admin_name
-                              for admin_name in admin_position_names)
-                is_manager = any(manager_name in position_lower or position_lower in manager_name
-                                for manager_name in manager_position_names)
-
-                new_pos = Position(name=position, is_admin=is_admin, is_manager=is_manager, permissions='[]')
+                new_pos = Position(name=position, is_admin=False, is_manager=False, permissions='[]')
                 db.session.add(new_pos)
                 db.session.commit()
                 log_manager = get_log_manager()
                 log_manager.log_business(
                     operation='position_auto_created',
                     user_id=current_user_id,
-                    details={'position': position, 'is_admin': is_admin, 'is_manager': is_manager}
+                    details={'position': position, 'is_admin': False, 'is_manager': False}
                 )
             except Exception as e:
                 db.session.rollback()
@@ -786,10 +784,32 @@ def update_user(user_id):
             log_manager.log_error('update_user_not_found', f"用户不存在: {user_id}")
         except Exception as e:
             logger.error(f"记录用户不存在日志失败: {str(e)}")
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
+
+    current_user = db.session.query(User).get(current_user_id)
+    if not current_user:
+        return jsonify({'error': '当前用户不存在'}), 404
+
+    # 修复越权：仅本人或管理员可修改用户信息
+    is_admin = _is_privileged(current_user)
+    if not _is_self_or_admin(current_user, user_id):
+        try:
+            log_manager = get_log_manager()
+            log_manager.audit(user_id=current_user_id, action='update_user_denied',
+                              resource_type='user', resource_id=user_id,
+                              details={'reason': '仅本人或管理员可修改用户信息'})
+        except Exception:
+            pass
+        return jsonify({'error': '权限不足，仅本人或管理员可修改用户信息'}), 403
+
+    # 敏感字段（职位/角色/激活状态/权限）只能由管理员修改，防止自我提权
+    if not is_admin:
+        admin_only_fields = {'position', 'role', 'is_active', 'is_admin', 'is_super_admin',
+                             'custom_permissions', 'accessible_modules'}
+        if any(k in data for k in admin_only_fields):
+            return jsonify({'error': '无权修改职位/角色/激活状态或权限字段'}), 403
 
     # 防止修改管理员账号
-    current_user = db.session.query(User).get(current_user_id)
     user_position = user.get_position_info()
     if user_position and user_position.is_admin and current_user.id != user.id and not current_user.is_super_admin:
         try:
@@ -805,8 +825,12 @@ def update_user(user_id):
             logger.error(f"记录管理员权限拒绝日志失败: {str(e)}")
         return jsonify({'error': '无法修改其他管理员账号'}), 403
     
-    # 职位更新处理 - 优先使用 position 字段
+    # 职位更新处理 - 仅超管可赋予管理员/经理职位，防止提权
     if 'position' in data and data['position']:
+        from enhanced_app import Position as _Position
+        target_pos = db.session.query(_Position).filter_by(name=data['position']).first()
+        if target_pos and (target_pos.is_admin or target_pos.is_manager) and not current_user.is_super_admin:
+            return jsonify({'error': '权限不足，仅超级管理员可分配管理员或经理职位'}), 403
         user.position = data['position']
     
     # 更新用户信息
@@ -978,11 +1002,16 @@ def delete_user(user_id):
             log_manager.log_error('delete_user_not_found', f"用户不存在: {user_id}")
         except Exception as e:
             logger.error(f"记录用户不存在日志失败: {str(e)}")
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
+
+    # 修复越权：删除用户属于高敏感操作，仅管理员可执行；禁止删除自己
+    current_user = db.session.query(User).get(current_user_id)
+    if not current_user or not _is_privileged(current_user):
+        return jsonify({'error': '权限不足，仅管理员可删除用户'}), 403
+    if current_user.id == user_id:
+        return jsonify({'error': '不能删除自己的账号'}), 403
 
     # 防止删除管理员账号
-    current_user = db.session.query(User).get(current_user_id)
-
     user_position = user.get_position_info()
     if user_position and user_position.is_admin:
         if not current_user.is_super_admin:
@@ -1161,12 +1190,30 @@ def reset_user_password(user_id):
 
     current_user_id = get_jwt_identity()
 
+    # 修复任意用户密码重置漏洞：仅管理员可重置他人密码，且禁止重置自己
+    current_user = db.session.query(User).get(current_user_id)
+    if not current_user or not _is_privileged(current_user):
+        return jsonify({'error': '权限不足，仅管理员可重置密码'}), 403
+    if current_user.id == user_id:
+        return jsonify({'error': '请通过“修改密码”功能修改自己的密码'}), 400
+
     user = db.session.query(User).get(user_id)
     if not user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
+
+    # 目标为管理员时仅超管可重置
+    if _is_privileged(user) and not current_user.is_super_admin:
+        return jsonify({'error': '权限不足，无法重置管理员密码'}), 403
 
     try:
-        user.password_hash = generate_password_hash('123456')
+        import secrets
+        new_password = secrets.token_urlsafe(12)
+        user.password_hash = generate_password_hash(new_password)
+        # 设置强制修改密码标记，用户下次登录后必须修改密码
+        try:
+            user.must_change_password = True
+        except Exception:
+            pass  # 兼容未迁移的数据库
         db.session.commit()
 
         log_manager = get_log_manager()
@@ -1187,7 +1234,23 @@ def reset_user_password(user_id):
             details={'username': user.username}
         )
 
-        return jsonify({'success': True, 'message': '密码重置成功，新密码为：123456'}), 200
+        # 通过邮件安全下发新密码（邮件未配置时由管理员线下告知）
+        email_sent = False
+        if getattr(user, 'email', None):
+            try:
+                from enhanced_app import send_email_notification
+                email_sent = bool(send_email_notification(
+                    user.email,
+                    'TOPO系统 - 密码已重置',
+                    f'您的账号 {user.username} 密码已被管理员重置。\n新密码：{new_password}\n请在登录后立即修改密码。'
+                ))
+            except Exception as mail_err:
+                logger.warning(f'重置密码邮件发送失败: {mail_err}')
+
+        # 不再在响应中返回明文密码
+        if email_sent:
+            return jsonify({'success': True, 'message': '密码已重置，新密码已发送至用户邮箱'}), 200
+        return jsonify({'success': True, 'message': '密码已重置，请联系管理员获取新密码'}), 200
     except Exception as e:
         db.session.rollback()
         try:
@@ -1215,10 +1278,10 @@ def batch_delete_users():
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    is_admin = current_user.is_super_admin or (position_info and (position_info.is_admin or position_info.is_manager))
+    is_admin = current_user.is_super_admin or (position_info and position_info.is_admin)
     if not is_admin:
         return jsonify({'error': '权限不足，无法批量删除用户'}), 403
 
@@ -1278,11 +1341,11 @@ def export_users(format_type):
     current_user_id = get_jwt_identity()
     current_user = db.session.get(User, int(current_user_id))
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and (position_info.is_admin or position_info.is_manager))):
-        return jsonify({'error': '权限不足'}), 403
+    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+        return error_response('权限不足', 403)
 
     users = User.query.all()
 
@@ -1323,15 +1386,8 @@ def export_users(format_type):
         ))
         filename = f'users_export_{datetime.datetime.now().strftime("%Y%m%d_%H%M%S")}.csv'
         response.headers['Content-Disposition'] = f'attachment; filename="{filename}"'
-        # 添加 CORS 头
-        origin = request.headers.get('Origin')
-        if origin:
-            response.headers['Access-Control-Allow-Origin'] = origin
-        else:
-            response.headers['Access-Control-Allow-Origin'] = 'http://localhost:3000'
-        response.headers['Access-Control-Allow-Methods'] = 'GET, POST, PUT, DELETE, OPTIONS'
-        response.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization, X-Requested-With'
-        response.headers['Access-Control-Allow-Credentials'] = 'true'
+        # CORS 由全局 after_request 白名单统一处理；仅暴露下载头供前端读取文件名
+        response.headers['Access-Control-Expose-Headers'] = 'Content-Disposition'
         return response
     elif format_type == 'xlsx':
         try:
@@ -1396,14 +1452,8 @@ def export_users(format_type):
                 download_name=filename
             ))
             response.headers['Content-Disposition'] = f'attachment; filename="{filename}"'
-            origin = request.headers.get('Origin')
-            if origin:
-                response.headers['Access-Control-Allow-Origin'] = origin
-            else:
-                response.headers['Access-Control-Allow-Origin'] = 'http://localhost:3000'
-            response.headers['Access-Control-Allow-Methods'] = 'GET, POST, PUT, DELETE, OPTIONS'
-            response.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization, X-Requested-With'
-            response.headers['Access-Control-Allow-Credentials'] = 'true'
+            # CORS 由全局 after_request 白名单统一处理
+            response.headers['Access-Control-Expose-Headers'] = 'Content-Disposition'
             return response
         except ImportError:
             return jsonify({'error': 'Excel导出需要安装openpyxl库'}), 500
@@ -1428,11 +1478,11 @@ def import_users():
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and (position_info.is_admin or position_info.is_manager))):
-        return jsonify({'error': '权限不足'}), 403
+    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+        return error_response('权限不足', 403)
 
     if 'file' not in request.files:
         return jsonify({'error': '请上传文件'}), 400
@@ -1636,11 +1686,11 @@ def get_departments():
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and (position_info.is_admin or position_info.is_manager))):
-        return jsonify({'error': '权限不足'}), 403
+    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+        return error_response('权限不足', 403)
 
     departments = Department.query.order_by(Department.name).all()
     department_list = [d.name for d in departments]
@@ -1657,14 +1707,13 @@ def get_department_members(department_name):
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and (position_info.is_admin or position_info.is_manager))):
-        return jsonify({'error': '权限不足'}), 403
+    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+        return error_response('权限不足', 403)
     
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 20, type=int)
+    page, per_page = clamp_pagination(request.args.get('page'), request.args.get('per_page'))
     
     query = db.session.query(User).filter_by(department=department_name)
     
@@ -1712,11 +1761,11 @@ def create_department():
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and (position_info.is_admin or position_info.is_manager))):
-        return jsonify({'error': '权限不足'}), 403
+    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+        return error_response('权限不足', 403)
 
     data = request.get_json()
     department_name = data.get('department', '').strip()
@@ -1748,11 +1797,11 @@ def update_department(old_department_name):
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and (position_info.is_admin or position_info.is_manager))):
-        return jsonify({'error': '权限不足'}), 403
+    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+        return error_response('权限不足', 403)
 
     data = request.get_json()
     new_department_name = data.get('department', '').strip()
@@ -1795,11 +1844,11 @@ def delete_department(department_name):
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and (position_info.is_admin or position_info.is_manager))):
-        return jsonify({'error': '权限不足'}), 403
+    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+        return error_response('权限不足', 403)
 
     users_in_department = db.session.query(User).filter_by(department=department_name).all()
 
@@ -1829,11 +1878,11 @@ def batch_add_department_members(department_name):
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and (position_info.is_admin or position_info.is_manager))):
-        return jsonify({'error': '权限不足'}), 403
+    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+        return error_response('权限不足', 403)
 
     data = request.get_json()
     user_ids = data.get('user_ids', [])
@@ -1877,11 +1926,11 @@ def batch_remove_department_members(department_name):
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and (position_info.is_admin or position_info.is_manager))):
-        return jsonify({'error': '权限不足'}), 403
+    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+        return error_response('权限不足', 403)
 
     data = request.get_json()
     user_ids = data.get('user_ids', [])
@@ -1925,7 +1974,7 @@ def get_positions():
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
     
     positions = Position.query.order_by(Position.name).all()
     position_list = [p.name for p in positions]
@@ -1942,14 +1991,13 @@ def get_position_members(position_name):
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and (position_info.is_admin or position_info.is_manager))):
-        return jsonify({'error': '权限不足'}), 403
+    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+        return error_response('权限不足', 403)
 
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 20, type=int)
+    page, per_page = clamp_pagination(request.args.get('page'), request.args.get('per_page'))
 
     query = db.session.query(User).filter_by(position=position_name)
 
@@ -1997,11 +2045,11 @@ def create_position():
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and (position_info.is_admin or position_info.is_manager))):
-        return jsonify({'error': '权限不足'}), 403
+    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+        return error_response('权限不足', 403)
 
     data = request.get_json()
     position_name = data.get('position', '').strip()
@@ -2033,11 +2081,11 @@ def update_position(old_position_name):
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and (position_info.is_admin or position_info.is_manager))):
-        return jsonify({'error': '权限不足'}), 403
+    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+        return error_response('权限不足', 403)
 
     data = request.get_json()
     new_position_name = data.get('position', '').strip()
@@ -2080,11 +2128,11 @@ def delete_position(position_name):
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and (position_info.is_admin or position_info.is_manager))):
-        return jsonify({'error': '权限不足'}), 403
+    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+        return error_response('权限不足', 403)
 
     users_with_position = db.session.query(User).filter_by(position=position_name).all()
 
@@ -2115,7 +2163,7 @@ def get_all_permissions():
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     if not _check_module_perm(current_user, 'module_perm:view'):
         return jsonify({'error': '权限不足', 'code': 'PERMISSION_DENIED', 'required_permission': 'module_perm:view'}), 403
@@ -2141,14 +2189,14 @@ def get_user_permissions(user_id):
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     if not _check_module_perm(current_user, 'module_perm:view'):
         return jsonify({'error': '权限不足', 'code': 'PERMISSION_DENIED', 'required_permission': 'module_perm:view'}), 403
 
     target_user = db.session.query(User).get(user_id)
     if not target_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     target_position = target_user.get_position_info()
     custom_perms = target_user.get_custom_permissions()
@@ -2176,14 +2224,14 @@ def update_user_permissions(user_id):
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     if not _check_module_perm(current_user, 'module_perm:edit'):
         return jsonify({'error': '权限不足', 'code': 'PERMISSION_DENIED', 'required_permission': 'module_perm:edit'}), 403
 
     target_user = db.session.query(User).get(user_id)
     if not target_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     target_position = target_user.get_position_info()
     if target_position and target_position.is_admin:
@@ -2261,11 +2309,11 @@ def batch_update_user_role():
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and (position_info.is_admin or position_info.is_manager))):
-        return jsonify({'error': '权限不足'}), 403
+    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+        return error_response('权限不足', 403)
 
     if not new_position:
         return jsonify({'error': '职位不能为空'}), 400
@@ -2314,11 +2362,11 @@ def get_position_list():
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and (position_info.is_admin or position_info.is_manager))):
-        return jsonify({'error': '权限不足'}), 403
+    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+        return error_response('权限不足', 403)
 
     positions = Position.query.all()
     positions_data = []
@@ -2405,10 +2453,9 @@ def get_my_department():
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 20, type=int)
+    page, per_page = clamp_pagination(request.args.get('page'), request.args.get('per_page'))
     search = request.args.get('search', '').strip()
     department_filter = request.args.get('department', '').strip()
 
@@ -2538,7 +2585,7 @@ def get_module_permissions_catalog():
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     # 需要 module_perm:view 权限
     if not _check_module_perm(current_user, 'module_perm:view'):
@@ -2564,18 +2611,17 @@ def list_users_module_permissions():
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     if not _check_module_perm(current_user, 'module_perm:view_all'):
-        return jsonify({'error': '权限不足', 'code': 'PERMISSION_DENIED', 'required_permission': 'module_perm:view_all'}), 403
+        return error_response('权限不足', 403, code='PERMISSION_DENIED')
 
     from models.permissions import get_module_catalog
     catalog = get_module_catalog()
     total_module_count = len(catalog)
 
     keyword = request.args.get('keyword', '').strip()
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 20, type=int)
+    page, per_page = clamp_pagination(request.args.get('page'), request.args.get('per_page'))
 
     query = User.query
     if keyword:
@@ -2638,14 +2684,14 @@ def get_user_module_permissions(user_id):
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     if not _check_module_perm(current_user, 'module_perm:view'):
         return jsonify({'error': '权限不足', 'code': 'PERMISSION_DENIED', 'required_permission': 'module_perm:view'}), 403
 
     target_user = db.session.query(User).get(user_id)
     if not target_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     from models.permissions import get_module_catalog
     catalog = get_module_catalog()
@@ -2696,14 +2742,14 @@ def update_user_module_permissions(user_id):
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     if not _check_module_perm(current_user, 'module_perm:edit'):
         return jsonify({'error': '权限不足', 'code': 'PERMISSION_DENIED', 'required_permission': 'module_perm:edit'}), 403
 
     target_user = db.session.query(User).get(user_id)
     if not target_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     # 系统管理员本身始终拥有所有模块，配置无效
     if target_user.is_super_admin:
@@ -2785,14 +2831,14 @@ def reset_user_module_permissions(user_id):
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     if not _check_module_perm(current_user, 'module_perm:reset'):
         return jsonify({'error': '权限不足', 'code': 'PERMISSION_DENIED', 'required_permission': 'module_perm:reset'}), 403
 
     target_user = db.session.query(User).get(user_id)
     if not target_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     if target_user.is_super_admin:
         return jsonify({'error': '系统管理员无需重置'}), 400
@@ -2841,7 +2887,7 @@ def _check_template_perm(user, perm_code):
     if user.is_super_admin:
         return True
     pos = user.get_position_info()
-    if pos and (pos.is_admin or pos.is_manager):
+    if pos and pos.is_admin:
         return True
     return user.check_permission(perm_code)
 
@@ -2878,7 +2924,7 @@ def list_permission_templates():
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     if not _check_template_perm(current_user, 'template:view'):
         return jsonify({'error': '权限不足', 'code': 'PERMISSION_DENIED', 'required_permission': 'template:view'}), 403
@@ -2916,7 +2962,7 @@ def get_permission_template(template_id):
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     if not _check_template_perm(current_user, 'template:view'):
         return jsonify({'error': '权限不足', 'code': 'PERMISSION_DENIED', 'required_permission': 'template:view'}), 403
@@ -2939,7 +2985,7 @@ def create_permission_template():
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     if not _check_template_perm(current_user, 'template:create'):
         return jsonify({'error': '权限不足', 'code': 'PERMISSION_DENIED', 'required_permission': 'template:create'}), 403
@@ -2988,7 +3034,7 @@ def update_permission_template(template_id):
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     if not _check_template_perm(current_user, 'template:edit'):
         return jsonify({'error': '权限不足', 'code': 'PERMISSION_DENIED', 'required_permission': 'template:edit'}), 403
@@ -3054,7 +3100,7 @@ def delete_permission_template(template_id):
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     if not _check_template_perm(current_user, 'template:delete'):
         return jsonify({'error': '权限不足', 'code': 'PERMISSION_DENIED', 'required_permission': 'template:delete'}), 403
@@ -3091,7 +3137,7 @@ def apply_permission_template(template_id):
     current_user_id = get_jwt_identity()
     current_user = db.session.query(User).get(current_user_id)
     if not current_user:
-        return jsonify({'error': '用户不存在'}), 404
+        return error_response('用户不存在', 404)
 
     if not _check_template_perm(current_user, 'template:apply'):
         return jsonify({'error': '权限不足', 'code': 'PERMISSION_DENIED', 'required_permission': 'template:apply'}), 403

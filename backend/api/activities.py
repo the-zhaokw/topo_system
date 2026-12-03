@@ -369,8 +369,7 @@ def export_activities():
             as_attachment=True,
             download_name=filename
         ))
-        origin = request.headers.get('Origin')
-        response.headers['Access-Control-Allow-Origin'] = origin or '*'
+        # CORS 由全局 after_request 白名单统一处理
         response.headers['Access-Control-Expose-Headers'] = 'Content-Disposition'
         # 使用 RFC 5987 编码中文文件名，避免 WSGI latin-1 编码错误
         ascii_name = f'activity_log_{date_str}.{format_type}'
