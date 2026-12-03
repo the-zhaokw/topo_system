@@ -1,5 +1,8 @@
 from flask import Blueprint, request, jsonify
-from flask_jwt_extended import create_access_token, jwt_required, get_jwt_identity, get_jwt
+from flask_jwt_extended import (
+    create_access_token, create_refresh_token, jwt_required,
+    get_jwt_identity, get_jwt, decode_token,
+)
 from werkzeug.security import check_password_hash, generate_password_hash
 from datetime import datetime, timedelta
 from utils.time_utils import now_china
@@ -237,8 +240,9 @@ def register():
             
             db.session.commit()
 
-            # 注册成功后直接创建访问令牌，实现自动登录
+            # 注册成功后直接创建访问令牌 + 刷新令牌，实现自动登录
             access_token = create_access_token(identity=new_user.id)
+            refresh_token = create_refresh_token(identity=new_user.id)
 
             # 获取职位信息
             try:
@@ -253,6 +257,7 @@ def register():
                 'message': '注册成功',
                 'data': {
                     'access_token': access_token,
+                    'refresh_token': refresh_token,
                     'user': {
                         'id': new_user.id,
                         'username': new_user.username,
@@ -365,21 +370,21 @@ def login():
             except Exception as field_err:
                 logger.warning(f"更新用户状态字段失败（忽略继续）: {field_err}")
 
-            # 创建访问令牌
+            # 创建访问令牌 + 刷新令牌
             access_token = create_access_token(identity=user.id)
+            refresh_token = create_refresh_token(identity=user.id)
 
-            # 创建log
-            try:
-                create_audit_log(
-                    user_id=user.id,
-                    action='user_login',
-                    resource_type='user',
-                    resource_id=user.id,
-                    details=f'用户登录: {user.username}',
-                    request=request
-                )
-            except Exception as log_err:
-                logger.warning(f"创建审计日志失败（忽略继续）: {log_err}")
+            # 创建审计日志（审计失败不阻断登录，但明确记录）
+            audit_result = create_audit_log(
+                user_id=user.id,
+                action='user_login',
+                resource_type='user',
+                resource_id=user.id,
+                details=f'用户登录: {user.username}',
+                request=request
+            )
+            if audit_result is None:
+                logger.error(f"登录审计日志写入失败: user_id={user.id}")
 
             # 提交所有更改
             try:
@@ -408,6 +413,7 @@ def login():
                 'message': '登录成功',
                 'data': {
                     'access_token': access_token,
+                    'refresh_token': refresh_token,
                     'user': {
                         'id': user.id,
                         'username': user.username,
@@ -503,6 +509,36 @@ def get_current_user():
                 }
             }
         }), 200
+
+
+@auth_bp.route('/refresh', methods=['POST'])
+@jwt_required(refresh=True)
+def refresh_access_token():
+    """用 refresh token 换取新的 access token（无感续期）。"""
+    try:
+        current_user_id = get_jwt_identity()
+        db = get_db()
+        User, UserRole = get_models()
+
+        user = db.session.query(User).get(int(current_user_id))
+
+        if not user:
+            return jsonify({'success': False, 'error': '用户不存在', 'code': 'USER_NOT_FOUND'}), 404
+        if not getattr(user, 'is_active', True):
+            return jsonify({'success': False, 'error': '账号已被禁用', 'code': 'ACCOUNT_DISABLED'}), 403
+        if getattr(user, 'must_change_password', False):
+            return jsonify({'success': False, 'error': '请先修改初始密码', 'code': 'MUST_CHANGE_PASSWORD'}), 403
+
+        new_access_token = create_access_token(identity=user.id)
+        return jsonify({
+            'success': True,
+            'access_token': new_access_token,
+            'expires_in': 7200
+        }), 200
+    except Exception as e:
+        logger.error(f"刷新令牌失败: {e}\n{traceback.format_exc()}")
+        return jsonify({'success': False, 'error': '刷新令牌失败', 'code': 'INTERNAL_ERROR'}), 500
+
 
 # 更新个人资料
 @auth_bp.route('/me', methods=['PUT'])
@@ -715,7 +751,7 @@ def change_password():
 
         try:
             create_audit_log = get_create_audit_log()
-            create_audit_log(
+            audit_result = create_audit_log(
                 user_id=user.id,
                 action='change_password',
                 resource_type='user',
@@ -723,8 +759,10 @@ def change_password():
                 details='用户修改密码',
                 request=request
             )
+            if audit_result is None:
+                logger.error(f"修改密码审计日志写入失败: user_id={user.id}")
         except Exception as log_err:
-            logger.warning(f"创建审计日志失败（忽略继续）: {log_err}")
+            logger.error(f"创建审计日志异常: {log_err}")
 
         return jsonify({'success': True, 'message': '密码修改成功'}), 200
     except Exception as e:
@@ -747,10 +785,19 @@ def logout():
             user.status = 'offline'
             db.session.commit()
 
-    # 将当前 token 加入黑名单，防止登出后旧 token 在有效期内继续被使用
+    # 将当前 access token 与 refresh token 一并加入黑名单，防止登出后继续被使用
     try:
         from config.extensions import revoke_token
         revoke_token(get_jwt().get('jti'))
+        # 前端登出时携带 refresh_token，同步吊销
+        refresh_token = (request.get_json(silent=True) or {}).get('refresh_token')
+        if not refresh_token:
+            refresh_token = request.headers.get('X-Refresh-Token')
+        if refresh_token:
+            try:
+                revoke_token(decode_token(refresh_token).get('jti'))
+            except Exception:
+                pass
     except Exception:
         pass
 

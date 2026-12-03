@@ -653,5 +653,39 @@ CREATE TABLE requirement_versions (
 
 ---
 
-**版本**: v1.6.0
-**最后更新**: 2026-06
+## 13. ERP 物料管理扩展（v1.8 新增）
+
+新增表统一使用 `erp_` 前缀，模型定义位于 `backend/models/materials_erp.py`，随 `init_db()` 自动建表。
+
+| 表名 | 说明 | 关键字段 |
+|------|------|----------|
+| `erp_measurement_units` | 计量单位主数据 | code(唯一)、name、symbol、category、precision、is_base |
+| `erp_unit_conversions` | 单位换算 | from_unit_id、to_unit_id、factor；唯一约束(from,to) |
+| `erp_suppliers` | 供应商主数据 | code(唯一)、name、contact、payment_terms、lead_time_days、rating |
+| `erp_supplier_materials` | 供应商供货价格清单 | supplier_id、material_id、price、currency、moq |
+| `erp_purchase_requisitions` | 采购申请单 | req_no(唯一)、status、total_amount、needed_date |
+| `erp_purchase_requisition_items` | 采购申请明细 | requisition_id、material_id、quantity、unit_price |
+| `erp_purchase_orders` | 采购订单 | po_no(唯一)、supplier_id、requisition_id、status |
+| `erp_purchase_order_items` | 采购订单明细 | quantity、received_quantity、unit_price、tax_rate |
+| `erp_goods_receipts` | 采购收货单 | gr_no(唯一)、order_id、warehouse_id |
+| `erp_goods_receipt_items` | 收货明细 | order_item_id、location_id、batch_no、quantity |
+| `erp_sales_orders` | 销售订单 | so_no(唯一)、customer、warehouse_id、status |
+| `erp_sales_order_items` | 销售订单明细 | quantity、shipped_quantity、unit_price |
+| `erp_delivery_notes` | 销售发货单 | dn_no(唯一)、order_id、warehouse_id |
+| `erp_delivery_note_items` | 发货明细 | order_item_id、location_id、batch_no、quantity |
+| `erp_material_batches` | 批次与效期 | material_id、batch_no、manufacture_date、expiry_date |
+| `erp_stock_reservations` | 库存预留 | material_id、quantity、reference_no、status |
+| `erp_material_boms` | BOM 头 | bom_no(唯一)、product_material_id、version |
+| `erp_material_bom_items` | BOM 明细 | bom_id、material_id、quantity、loss_rate |
+
+单据状态流转：
+- 采购申请/采购订单/销售订单：`draft → pending → approved → received/shipped`，另支持 `rejected`、`cancelled`。
+- 收货/发货会写入 `inventories`、`inventory_transactions`，并同步 `erp_material_batches` 数量。
+- 销售订单审批时按明细生成 `erp_stock_reservations` 预留记录。
+
+原有 `inventory_checks` / `inventory_check_details` 补充了 `check_number`、`check_type`、`checked_items`、`completed_at`、`difference`、`checked_at` 字段，历史库通过 `migrate_database()` 自动升级。
+
+---
+
+**版本**: v1.8.0
+**最后更新**: 2026-12

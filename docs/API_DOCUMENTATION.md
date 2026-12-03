@@ -1145,6 +1145,32 @@ Authorization: Bearer <your_jwt_token>
 - 库存预警与报表
 - 批量导入/导出
 
+### ERP 物料扩展接口
+
+| 分组 | 端点 | 说明 |
+|------|------|------|
+| 工作台 | `GET /api/materials/erp/dashboard` | KPI、6 个月采购/销售趋势、TOP 物料、待审批单 |
+| 报表 | `GET /api/materials/erp/reports/{procurement\|sales\|abc\|aging}` | 采购/销售/ABC/账龄分析 |
+| 计量单位 | `GET/POST /api/materials/units`、`GET/PUT/DELETE /api/materials/units/{id}` | 单位主数据 |
+| 单位换算 | `GET/POST /api/materials/unit-conversions`、`PUT/DELETE /api/materials/unit-conversions/{id}` | 换算系数 |
+| 供应商 | `GET/POST /api/materials/suppliers`、`GET/PUT/DELETE /api/materials/suppliers/{id}` | 供应商主数据 |
+| 供货清单 | `GET/POST /api/materials/supplier-materials`、`PUT/DELETE /api/materials/supplier-materials/{id}` | 物料价格与 MOQ |
+| 采购申请 | `GET/POST /api/materials/requisitions`、`GET/PUT/DELETE /api/materials/requisitions/{id}` | 申请单与明细 |
+| 申请审批 | `POST /api/materials/requisitions/{id}/{submit\|approve\|reject\|cancel}` | 状态流转 |
+| 采购订单 | `GET/POST /api/materials/purchase-orders`、`GET/PUT/DELETE /api/materials/purchase-orders/{id}` | 支持从已通过申请生成 |
+| 订单审批 | `POST /api/materials/purchase-orders/{id}/{submit\|approve\|reject\|cancel}` | 状态流转 |
+| 采购收货 | `POST /api/materials/purchase-orders/{id}/receive` | 生成收货单、增加库存与批次 |
+| 收货单 | `GET /api/materials/goods-receipts`、`GET /api/materials/goods-receipts/{id}` | 收货记录 |
+| 销售订单 | `GET/POST /api/materials/sales-orders`、`GET/PUT/DELETE /api/materials/sales-orders/{id}` | 客户订单 |
+| 订单审批 | `POST /api/materials/sales-orders/{id}/{submit\|approve\|reject\|cancel}` | 审批时自动创建库存预留 |
+| 销售发货 | `POST /api/materials/sales-orders/{id}/ship` | 生成发货单、扣减库存 |
+| 发货单 | `GET /api/materials/delivery-notes`、`GET /api/materials/delivery-notes/{id}` | 发货记录 |
+| 批次效期 | `GET/POST /api/materials/batches`、`GET/PUT/DELETE /api/materials/batches/{id}` | 支持临期筛选 |
+| 库存预留 | `GET/POST /api/materials/reservations`、`POST /api/materials/reservations/{id}/{release\|fulfill}` | 预留生命周期 |
+| BOM | `GET/POST /api/materials/boms`、`GET/PUT/DELETE /api/materials/boms/{id}` | 成品与组件用量 |
+
+> 所有 ERP 扩展接口复用物料模块权限码（如 `material:view`、`material:create`、`material:inventory_edit`、`material:view_reports`），管理员默认拥有全部权限。
+
 ## 待办事项 API
 
 > 实际路径前缀为 `/api/todos`。

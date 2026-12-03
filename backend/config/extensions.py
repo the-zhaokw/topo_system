@@ -73,10 +73,11 @@ def init_extensions(app):
 
     @jwt.expired_token_loader
     def _expired_token_callback(jwt_header, jwt_data):
+        # 独立错误码：前端据此尝试用 refresh token 无感续期
         return jsonify({
             'success': False,
             'error': '登录已过期，请重新登录',
-            'code': 'AUTHENTICATION_ERROR'
+            'code': 'TOKEN_EXPIRED'
         }), 401
 
     # 初始化CORS

@@ -224,10 +224,54 @@
   font-size: 13px;
 }
 
+/* 表格与表单细节：统一留白、层次与可点击反馈 */
+.erp-card .el-card__header {
+  padding: 16px 20px;
+  border-bottom: 1px solid #eef2f7;
+}
+
+.erp-card .el-card__body {
+  padding: 18px 20px;
+}
+
+.erp-card .el-table {
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.erp-card .el-table th.el-table__cell {
+  background: #f8fafc !important;
+  color: #475569;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+
+.erp-card .el-table .el-table__row:hover > td.el-table__cell {
+  background: #f1f5ff !important;
+}
+
+.erp-card .el-form-item__label {
+  color: #64748b;
+  font-weight: 500;
+}
+
+.erp-card .el-pagination {
+  padding: 4px 0;
+}
+
+.erp-stat-card:focus-visible {
+  outline: 3px solid rgba(37, 99, 235, 0.35);
+  outline-offset: 2px;
+}
+
 @media (max-width: 768px) {
   .erp-page { padding: 12px; }
   .erp-page-header { padding: 18px; border-radius: 14px; }
   .erp-header-title h1 { font-size: 18px; }
   .erp-stat-value { font-size: 18px; }
   .erp-header-actions { width: 100%; }
+  .erp-card .el-card__body { padding: 12px; }
+  .erp-card .el-table { min-width: 640px; }
+  .erp-chart { min-height: 260px; }
+  .erp-toolbar .el-form-item { margin-bottom: 8px; }
 }

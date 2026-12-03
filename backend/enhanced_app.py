@@ -91,7 +91,9 @@ app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {
     'pool_recycle': 3600,        # 每小时回收连接，防止长时间持有
 }
 app.config['JWT_SECRET_KEY'] = _secret_from_env('JWT_SECRET_KEY')
-app.config['JWT_ACCESS_TOKEN_EXPIRES'] = timedelta(hours=24)
+# access token 2 小时 + refresh token 7 天，兼顾安全与体验
+app.config['JWT_ACCESS_TOKEN_EXPIRES'] = timedelta(hours=2)
+app.config['JWT_REFRESH_TOKEN_EXPIRES'] = timedelta(days=7)
 app.config['JWT_TOKEN_LOCATION'] = ['headers']
 app.config['JWT_HEADER_NAME'] = 'Authorization'
 app.config['JWT_HEADER_TYPE'] = 'Bearer'
@@ -3646,29 +3648,45 @@ def create_audit_log(user_id, action, resource_type, resource_id=None, details="
             logger.warning(f"活动记录跳过：user_id 为 None, action={action}")
             return None
 
-        # 写入 Activity 表（前端活动记录页面读取的数据源）
-        activity = Activity(
-            action=action,
-            description=details or f'{action} {resource_type}',
-            performed_by=int(user_id),
-            target_type=resource_type,
-            target_id=int(resource_id) if resource_id is not None else 0
-        )
-        db.session.add(activity)
+        # 用 SAVEPOINT 隔离审计写入：失败时只回滚审计，不连带回滚业务事务
+        nested = None
+        try:
+            nested = db.session.begin_nested()
+        except Exception:
+            pass
 
-        # 写入 AuditLog 表（包含 IP 和 User-Agent，用于安全审计）
-        audit_log = AuditLog(
-            user_id=int(user_id),
-            action=action,
-            resource_type=resource_type,
-            resource_id=int(resource_id) if resource_id is not None else None,
-            details=details,
-            ip_address=ip_address,
-            user_agent=user_agent,
-            created_at=datetime.utcnow()
-        )
-        db.session.add(audit_log)
-        safe_commit()
+        try:
+            # 写入 Activity 表（前端活动记录页面读取的数据源）
+            activity = Activity(
+                action=action,
+                description=details or f'{action} {resource_type}',
+                performed_by=int(user_id),
+                target_type=resource_type,
+                target_id=int(resource_id) if resource_id is not None else 0
+            )
+            db.session.add(activity)
+
+            # 写入 AuditLog 表（包含 IP 和 User-Agent，用于安全审计）
+            audit_log = AuditLog(
+                user_id=int(user_id),
+                action=action,
+                resource_type=resource_type,
+                resource_id=int(resource_id) if resource_id is not None else None,
+                details=details,
+                ip_address=ip_address,
+                user_agent=user_agent,
+                created_at=datetime.utcnow()
+            )
+            db.session.add(audit_log)
+
+            if nested:
+                nested.commit()
+            else:
+                safe_commit()
+        except Exception:
+            if nested:
+                nested.rollback()
+            raise
 
         return {
             'user_id': user_id,
@@ -3681,8 +3699,16 @@ def create_audit_log(user_id, action, resource_type, resource_id=None, details="
             'created_at': datetime.utcnow()
         }
     except Exception as e:
-        logger.error(f"创建活动记录失败: {str(e)}")
-        db.session.rollback()
+        # 审计失败不应连带回滚业务事务：仅回滚本次审计的 SAVEPOINT（若可用）
+        logger.error(
+            f"创建审计记录失败: action={action}, user_id={user_id}, error={str(e)}",
+            exc_info=True
+        )
+        try:
+            if getattr(db.session, 'nested', False):
+                db.session.rollback()
+        except Exception:
+            pass
         return None
 
 # 权限装饰器

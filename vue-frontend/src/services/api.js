@@ -32,6 +32,55 @@ api.interceptors.request.use(
   }
 )
 
+// ---------------- 无感刷新（refresh token）----------------
+let isRefreshing = false
+let pendingRequests = []
+
+// 独立实例发刷新请求，避免再次进入本拦截器造成递归
+const refreshApi = axios.create({
+  baseURL: import.meta.env.VITE_API_BASE_URL || '/api',
+  timeout: 15000,
+  headers: { 'Content-Type': 'application/json' }
+})
+
+function clearAuthAndRedirect() {
+  localStorage.removeItem('token')
+  localStorage.removeItem('refresh_token')
+  localStorage.removeItem('user')
+  if (window.location.pathname !== '/login') {
+    ElMessage.error('登录已过期，请重新登录')
+    window.location.href = '/login'
+  }
+}
+
+async function doRefreshToken() {
+  const refreshToken = localStorage.getItem('refresh_token')
+  if (!refreshToken) throw new Error('no refresh token')
+  const resp = await refreshApi.post('/auth/refresh', {}, {
+    headers: { Authorization: `Bearer ${refreshToken}` }
+  })
+  const newToken = resp.data?.access_token || resp.data?.data?.access_token
+  if (!newToken) throw new Error('no new token')
+  localStorage.setItem('token', newToken)
+  return newToken
+}
+
+function onRefreshed(newToken) {
+  pendingRequests.forEach((cb) => cb(newToken))
+  pendingRequests = []
+}
+
+function onRefreshFailed() {
+  pendingRequests.forEach((cb) => cb(null))
+  pendingRequests = []
+}
+
+function queuePendingRequest(callback) {
+  return new Promise((resolve) => {
+    pendingRequests.push((token) => resolve(callback(token)))
+  })
+}
+
 // 响应拦截器
 api.interceptors.response.use(
   (response) => {
@@ -54,24 +103,48 @@ api.interceptors.response.use(
     
     return data
   },
-  (error) => {
+  async (error) => {
     const status = error.response?.status;
     const errorData = error.response?.data;
-    
+    const originalRequest = error.config;
+
     if (status === 429 && errorData?.code === 'ACCOUNT_LOCKED') {
       ElMessage.error(errorData?.error || '登录失败次数过多，请稍后再试')
       return Promise.reject(error)
     }
+
+    // access token 过期：尝试无感刷新后重试原请求
+    if (status === 401 && errorData?.code === 'TOKEN_EXPIRED' && originalRequest && !originalRequest._retry) {
+      originalRequest._retry = true
+      if (isRefreshing) {
+        return queuePendingRequest((token) => {
+          if (!token) return Promise.reject(error)
+          originalRequest.headers.Authorization = `Bearer ${token}`
+          return api(originalRequest)
+        })
+      }
+      isRefreshing = true
+      try {
+        const newToken = await doRefreshToken()
+        originalRequest.headers.Authorization = `Bearer ${newToken}`
+        onRefreshed(newToken)
+        return api(originalRequest)
+      } catch (refreshErr) {
+        onRefreshFailed()
+        clearAuthAndRedirect()
+        return Promise.reject(error)
+      } finally {
+        isRefreshing = false
+      }
+    }
+
     if (status === 401) {
       const isAuthError = errorData?.code === 'AUTHENTICATION_ERROR';
       
       if (isAuthError) {
         // 认证错误不显示消息，由组件处理
       } else {
-        localStorage.removeItem('token')
-        localStorage.removeItem('user')
-        ElMessage.error('登录已过期，请重新登录')
-        window.location.href = '/login'
+        clearAuthAndRedirect()
       }
     } else if (error.response?.status === 403) {
       // 后端强制改密拦截：跳转到个人资料页修改密码，避免页面报一堆 403 却不跳转
@@ -122,8 +195,13 @@ export const apiService = {
   // 认证相关
   auth: {
     login: (credentials) => api.post('/auth/login', credentials),
-    logout: () => api.post('/auth/logout'),
+    logout: () => api.post('/auth/logout', {
+      refresh_token: localStorage.getItem('refresh_token')
+    }),
     register: (userData) => api.post('/auth/register', userData),
+    refresh: () => api.post('/auth/refresh', {}, {
+      headers: { Authorization: `Bearer ${localStorage.getItem('refresh_token')}` }
+    }),
     getCurrentUser: () => api.get('/auth/me'),
     updateProfile: (profileData) => api.put('/auth/me', profileData),
     changePassword: (passwordData) => api.put('/auth/change-password', passwordData),

@@ -123,6 +123,7 @@ const statusName = (s) => statuses.find((i) => i.value === s)?.label || s
 const statusType = (s) => ({ draft: 'info', pending: 'warning', approved: 'success', partial: 'primary', shipped: 'success', rejected: 'danger', cancelled: 'info' }[s] || 'info')
 const money = (v) => `¥ ${Number(v || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2 })}`
 const shortDate = (v) => v ? String(v).slice(0, 10) : '-'
+const dateOnly = (v) => v ? String(v).slice(0, 10) : ''
 
 const rows = ref([]); const loading = ref(false); const saving = ref(false)
 const filters = reactive({ keyword: '', status: '' })
@@ -158,7 +159,13 @@ const loadOptions = async () => {
   } catch (e) { ElMessage.error('加载基础数据失败：' + e.message) }
 }
 const openCreate = () => { editing.value = false; Object.assign(form, blankForm()); dialogVisible.value = true }
-const openEdit = (row) => { editing.value = true; Object.assign(form, JSON.parse(JSON.stringify(row))); dialogVisible.value = true }
+const openEdit = (row) => {
+  const data = JSON.parse(JSON.stringify(row))
+  data.delivery_date = dateOnly(data.delivery_date)
+  editing.value = true
+  Object.assign(form, data)
+  dialogVisible.value = true
+}
 const onMaterialChange = (row) => { const m = materials.value.find((i) => i.id === row.material_id); if (m) row.unit_price = Number(m.unit_cost || 0) }
 const save = async () => {
   await formRef.value.validate()

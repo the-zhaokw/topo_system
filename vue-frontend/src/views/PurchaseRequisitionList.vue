@@ -103,6 +103,7 @@ const statusName = (s) => statuses.find((i) => i.value === s)?.label || s
 const statusType = (s) => ({ draft: 'info', pending: 'warning', approved: 'success', rejected: 'danger', cancelled: 'info' }[s] || 'info')
 const money = (v) => `¥ ${Number(v || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2 })}`
 const shortDate = (v) => v ? String(v).slice(0, 10) : '-'
+const dateOnly = (v) => v ? String(v).slice(0, 10) : ''
 
 const rows = ref([])
 const loading = ref(false)
@@ -141,7 +142,14 @@ const ensureMaterials = async () => {
   try { materials.value = await materialsService.getMaterials({ per_page: 200 }) } catch (e) { ElMessage.error('加载物料失败') }
 }
 const openCreate = async () => { editing.value = false; Object.assign(form, blankForm()); await ensureMaterials(); dialogVisible.value = true }
-const openEdit = async (row) => { await ensureMaterials(); editing.value = true; Object.assign(form, JSON.parse(JSON.stringify(row))); dialogVisible.value = true }
+const openEdit = async (row) => {
+  await ensureMaterials()
+  const data = JSON.parse(JSON.stringify(row))
+  data.needed_date = dateOnly(data.needed_date)
+  editing.value = true
+  Object.assign(form, data)
+  dialogVisible.value = true
+}
 const addItem = () => form.items.push({ material_id: null, quantity: 1, unit_price: 0 })
 const onMaterialChange = (row) => { const m = materials.value.find((i) => i.id === row.material_id); if (m) row.unit_price = Number(m.unit_cost || 0) }
 const save = async () => {

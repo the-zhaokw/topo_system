@@ -174,6 +174,18 @@ def check_admin():
         return False
 
 
+def can_view_private_article(article):
+    """私有文章（is_public=0）仅作者本人与管理员可见。"""
+    if not article:
+        return False
+    if getattr(article, 'is_public', 1):
+        return True
+    if check_admin():
+        return True
+    current_user = get_current_user()
+    return bool(current_user and article.author_id == current_user.id)
+
+
 def get_current_user():
     """获取当前用户"""
     try:
@@ -611,6 +623,16 @@ def get_articles():
             joinedload(KnowledgeArticle.author),
             joinedload(KnowledgeArticle.category)
         )
+
+        # 数据级隔离：私有文章仅作者本人和管理员可见
+        if not check_admin():
+            viewer_id = get_jwt_identity()
+            query = query.filter(
+                or_(
+                    KnowledgeArticle.is_public == 1,
+                    KnowledgeArticle.author_id == viewer_id
+                )
+            )
 
         if category_id:
             child_ids = get_all_child_category_ids(category_id)
@@ -1398,6 +1420,8 @@ def get_article(art_id):
         ).get(art_id)
         if not article:
             return jsonify({'success': False, 'error': '文章不存在'}), 404
+        if not can_view_private_article(article):
+            return jsonify({'success': False, 'error': '无权访问该文章'}), 403
 
         article.view_count = (article.view_count or 0) + 1
         db.session.commit()

@@ -28,7 +28,9 @@ class Config:
     
     # JWT配置（禁止硬编码默认密钥，避免攻击者伪造任意用户 token）
     JWT_SECRET_KEY = _secret_from_env('JWT_SECRET_KEY')
-    JWT_ACCESS_TOKEN_EXPIRES = timedelta(hours=24)
+    # access token 缩短为 2 小时，配合 refresh token（7 天）无感续期
+    JWT_ACCESS_TOKEN_EXPIRES = timedelta(hours=2)
+    JWT_REFRESH_TOKEN_EXPIRES = timedelta(days=7)
     JWT_TOKEN_LOCATION = ['headers']
     JWT_HEADER_NAME = 'Authorization'
     JWT_HEADER_TYPE = 'Bearer'

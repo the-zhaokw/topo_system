@@ -91,6 +91,9 @@ export const useUserStore = defineStore('user', {
         if (response && (response.access_token || response.token)) {
           this.token = response.access_token || response.token
           localStorage.setItem('token', this.token)
+          if (response.refresh_token) {
+            localStorage.setItem('refresh_token', response.refresh_token)
+          }
           if (response.user) {
             this.currentUser = response.user
             localStorage.setItem('user', JSON.stringify(response.user))
@@ -125,6 +128,9 @@ export const useUserStore = defineStore('user', {
         if (response && token) {
           this.token = token
           localStorage.setItem('token', token)
+          if (response.refresh_token) {
+            localStorage.setItem('refresh_token', response.refresh_token)
+          }
           if (response.user) {
             this.currentUser = response.user
             localStorage.setItem('user', JSON.stringify(response.user))
@@ -169,6 +175,7 @@ export const useUserStore = defineStore('user', {
       this.token = ''
       this.currentUser = null
       localStorage.removeItem('token')
+      localStorage.removeItem('refresh_token')
       localStorage.removeItem('user')
     },
 

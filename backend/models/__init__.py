@@ -102,4 +102,10 @@ __all__ = [
     'Notification',
     # 权限模板
     'PermissionTemplate',
+    # ERP 物料扩展
+    'MeasurementUnit', 'UnitConversion', 'Supplier', 'SupplierMaterial',
+    'PurchaseRequisition', 'PurchaseRequisitionItem', 'PurchaseOrder', 'PurchaseOrderItem',
+    'GoodsReceipt', 'GoodsReceiptItem', 'SalesOrder', 'SalesOrderItem',
+    'DeliveryNote', 'DeliveryNoteItem', 'MaterialBatch', 'StockReservation',
+    'MaterialBom', 'MaterialBomItem',
 ]
