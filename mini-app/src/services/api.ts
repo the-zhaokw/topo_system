@@ -1,6 +1,6 @@
 import Taro from '@tarojs/taro';
 
-const BASE_URL = 'http://localhost:5000/api';
+const BASE_URL = process.env.TARO_APP_API_BASE_URL || 'http://localhost:5000/api';
 
 interface RequestOptions {
   url: string;
@@ -41,16 +41,28 @@ class ApiService {
         }
       });
 
-      if (response.statusCode === 200) {
+      if (response.statusCode >= 200 && response.statusCode < 300) {
         return response.data;
-      } else {
-        console.error(`[API] Request failed with status ${response.statusCode}:`, response.data);
-        return {
-          success: false,
-          data: null as T,
-          message: response.data?.message || 'Request failed'
-        };
       }
+
+      // 认证失效：清除本地凭据并跳转登录页，避免带着无效 token 反复请求
+      if (response.statusCode === 401 || response.statusCode === 403) {
+        const code = response.data?.code;
+        if (code === 'MUST_CHANGE_PASSWORD') {
+          Taro.showToast({ title: '请先修改初始密码', icon: 'none' });
+        } else if (response.statusCode === 401 || code === 'AUTHENTICATION_ERROR') {
+          Taro.removeStorageSync('token');
+          Taro.removeStorageSync('userInfo');
+          Taro.reLaunch({ url: '/pages/login/index' });
+        }
+      }
+
+      console.error(`[API] Request failed with status ${response.statusCode}:`, response.data);
+      return {
+        success: false,
+        data: null as T,
+        message: response.data?.error || response.data?.message || 'Request failed'
+      };
     } catch (error) {
       console.error('[API] Request error:', error);
       return {

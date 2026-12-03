@@ -128,38 +128,100 @@
             <el-icon><Box /></el-icon>
             <span>物料管理系统</span>
           </template>
-          <el-menu-item index="/materials/categories">
-            <el-icon><Collection /></el-icon>
-            <span>物料分类</span>
+          <el-menu-item index="/materials/dashboard">
+            <el-icon><DataBoard /></el-icon>
+            <span>物料工作台</span>
           </el-menu-item>
-          <el-menu-item index="/materials/list">
-            <el-icon><Goods /></el-icon>
-            <span>物料管理</span>
-          </el-menu-item>
-          <el-menu-item index="/materials/warehouses">
-            <el-icon><OfficeBuilding /></el-icon>
-            <span>仓库管理</span>
-          </el-menu-item>
-          <el-menu-item index="/materials/inventory">
-            <el-icon><TrendCharts /></el-icon>
-            <span>库存管理</span>
-          </el-menu-item>
-          <el-menu-item index="/materials/locations">
-            <el-icon><MapLocation /></el-icon>
-            <span>库位管理</span>
-          </el-menu-item>
-          <el-menu-item index="/materials/serial-numbers">
-            <el-icon><Ticket /></el-icon>
-            <span>序列号管理</span>
-          </el-menu-item>
-          <el-menu-item index="/materials/relationships">
-            <el-icon><Link /></el-icon>
-            <span>物料关系</span>
-          </el-menu-item>
-          <el-menu-item index="/materials/reports">
-            <el-icon><PieChart /></el-icon>
-            <span>物料报表</span>
-          </el-menu-item>
+          <el-menu-item-group title="主数据管理">
+            <el-menu-item index="/materials/list">
+              <el-icon><Goods /></el-icon>
+              <span>物料管理</span>
+            </el-menu-item>
+            <el-menu-item index="/materials/categories">
+              <el-icon><Collection /></el-icon>
+              <span>物料分类</span>
+            </el-menu-item>
+            <el-menu-item index="/materials/suppliers">
+              <el-icon><OfficeBuilding /></el-icon>
+              <span>供应商管理</span>
+            </el-menu-item>
+            <el-menu-item index="/materials/units">
+              <el-icon><ScaleToOriginal /></el-icon>
+              <span>计量单位</span>
+            </el-menu-item>
+            <el-menu-item index="/materials/boms">
+              <el-icon><Connection /></el-icon>
+              <span>物料清单 BOM</span>
+            </el-menu-item>
+            <el-menu-item index="/materials/relationships">
+              <el-icon><Link /></el-icon>
+              <span>物料关系</span>
+            </el-menu-item>
+          </el-menu-item-group>
+          <el-menu-item-group title="采购管理">
+            <el-menu-item index="/materials/requisitions">
+              <el-icon><Document /></el-icon>
+              <span>采购申请</span>
+            </el-menu-item>
+            <el-menu-item index="/materials/purchase-orders">
+              <el-icon><ShoppingCart /></el-icon>
+              <span>采购订单</span>
+            </el-menu-item>
+            <el-menu-item index="/materials/goods-receipts">
+              <el-icon><BottomLeft /></el-icon>
+              <span>采购收货</span>
+            </el-menu-item>
+          </el-menu-item-group>
+          <el-menu-item-group title="库存管理">
+            <el-menu-item index="/materials/warehouses">
+              <el-icon><HomeFilled /></el-icon>
+              <span>仓库管理</span>
+            </el-menu-item>
+            <el-menu-item index="/materials/locations">
+              <el-icon><MapLocation /></el-icon>
+              <span>库位管理</span>
+            </el-menu-item>
+            <el-menu-item index="/materials/inventory">
+              <el-icon><TrendCharts /></el-icon>
+              <span>库存管理</span>
+            </el-menu-item>
+            <el-menu-item index="/materials/inventory-checks">
+              <el-icon><Files /></el-icon>
+              <span>库存盘点</span>
+            </el-menu-item>
+            <el-menu-item index="/materials/batches">
+              <el-icon><CollectionTag /></el-icon>
+              <span>批次效期</span>
+            </el-menu-item>
+            <el-menu-item index="/materials/reservations">
+              <el-icon><Lock /></el-icon>
+              <span>库存预留</span>
+            </el-menu-item>
+            <el-menu-item index="/materials/serial-numbers">
+              <el-icon><Ticket /></el-icon>
+              <span>序列号管理</span>
+            </el-menu-item>
+          </el-menu-item-group>
+          <el-menu-item-group title="销售管理">
+            <el-menu-item index="/materials/sales-orders">
+              <el-icon><Sell /></el-icon>
+              <span>销售订单</span>
+            </el-menu-item>
+            <el-menu-item index="/materials/delivery-notes">
+              <el-icon><Van /></el-icon>
+              <span>销售发货</span>
+            </el-menu-item>
+          </el-menu-item-group>
+          <el-menu-item-group title="统计分析">
+            <el-menu-item index="/materials/reports">
+              <el-icon><PieChart /></el-icon>
+              <span>物料报表</span>
+            </el-menu-item>
+            <el-menu-item index="/materials/erp-reports">
+              <el-icon><DataAnalysis /></el-icon>
+              <span>ERP 经营分析</span>
+            </el-menu-item>
+          </el-menu-item-group>
         </el-sub-menu>
 
         <el-sub-menu v-if="currentUser && hasModule('module:contract')" index="contracts">

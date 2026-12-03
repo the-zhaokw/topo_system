@@ -27,24 +27,14 @@ from utils.permission_unified import (
 )
 
 
-def _check_perm(user, perm_code):
-    if not user:
-        return False
-    if user.is_super_admin:
-        return True
-    pos = user.get_position_info()
-    if pos and pos.is_admin:
-        return True
-    return user.check_permission(perm_code)
-
-
 def require_bug_permission(perm_code):
-    """缺陷子路由权限校验装饰器"""
+    """缺陷子路由权限校验装饰器（统一使用 permission_unified.check_perm + JWT 校验）。"""
     def decorator(f):
         @wraps(f)
+        @jwt_required()
         def wrapper(*args, **kwargs):
             current_user_id = get_jwt_identity()
-            user = _app_db.session.query(_AppUser).get(current_user_id)
+            user = _app_db.session.query(_AppUser).get(int(current_user_id))
             if not user:
                 return jsonify({'error': '用户不存在'}), 404
             if not _check_perm(user, perm_code):

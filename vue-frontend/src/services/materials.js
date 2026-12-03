@@ -335,6 +335,207 @@ class MaterialsService {
     const response = await api.get('/materials/reports/material-turnover', { params });
     return response;
   }
+
+  // ==================== ERP 物料管理扩展 ====================
+
+  // 库存盘点（原有接口）
+  async getInventoryChecks(params = {}) {
+    return api.get('/materials/inventory-checks', { params });
+  }
+  async getInventoryCheck(checkId) {
+    return api.get(`/materials/inventory-checks/${checkId}`);
+  }
+  async createInventoryCheck(data) {
+    return api.post('/materials/inventory-checks', data);
+  }
+  async updateInventoryCheck(checkId, data) {
+    return api.put(`/materials/inventory-checks/${checkId}`, data);
+  }
+  async deleteInventoryCheck(checkId) {
+    return api.delete(`/materials/inventory-checks/${checkId}`);
+  }
+
+  // 计量单位与换算
+  async getUnits(params = {}) {
+    return api.get('/materials/units', { params });
+  }
+  async createUnit(data) {
+    return api.post('/materials/units', data);
+  }
+  async updateUnit(id, data) {
+    return api.put(`/materials/units/${id}`, data);
+  }
+  async deleteUnit(id) {
+    return api.delete(`/materials/units/${id}`);
+  }
+  async getUnitConversions() {
+    return api.get('/materials/unit-conversions');
+  }
+  async createUnitConversion(data) {
+    return api.post('/materials/unit-conversions', data);
+  }
+  async updateUnitConversion(id, data) {
+    return api.put(`/materials/unit-conversions/${id}`, data);
+  }
+  async deleteUnitConversion(id) {
+    return api.delete(`/materials/unit-conversions/${id}`);
+  }
+
+  // 供应商主数据
+  async getSuppliers(params = {}) {
+    return api.get('/materials/suppliers', { params });
+  }
+  async getSupplier(id) {
+    return api.get(`/materials/suppliers/${id}`);
+  }
+  async createSupplier(data) {
+    return api.post('/materials/suppliers', data);
+  }
+  async updateSupplier(id, data) {
+    return api.put(`/materials/suppliers/${id}`, data);
+  }
+  async deleteSupplier(id) {
+    return api.delete(`/materials/suppliers/${id}`);
+  }
+  async getSupplierMaterials(params = {}) {
+    return api.get('/materials/supplier-materials', { params });
+  }
+  async createSupplierMaterial(data) {
+    return api.post('/materials/supplier-materials', data);
+  }
+  async updateSupplierMaterial(id, data) {
+    return api.put(`/materials/supplier-materials/${id}`, data);
+  }
+  async deleteSupplierMaterial(id) {
+    return api.delete(`/materials/supplier-materials/${id}`);
+  }
+
+  // 采购申请
+  async getRequisitions(params = {}) {
+    return api.get('/materials/requisitions', { params });
+  }
+  async getRequisition(id) {
+    return api.get(`/materials/requisitions/${id}`);
+  }
+  async createRequisition(data) {
+    return api.post('/materials/requisitions', data);
+  }
+  async updateRequisition(id, data) {
+    return api.put(`/materials/requisitions/${id}`, data);
+  }
+  async deleteRequisition(id) {
+    return api.delete(`/materials/requisitions/${id}`);
+  }
+  async requisitionAction(id, action) {
+    return api.post(`/materials/requisitions/${id}/${action}`);
+  }
+
+  // 采购订单与收货
+  async getPurchaseOrders(params = {}) {
+    return api.get('/materials/purchase-orders', { params });
+  }
+  async getPurchaseOrder(id) {
+    return api.get(`/materials/purchase-orders/${id}`);
+  }
+  async createPurchaseOrder(data) {
+    return api.post('/materials/purchase-orders', data);
+  }
+  async updatePurchaseOrder(id, data) {
+    return api.put(`/materials/purchase-orders/${id}`, data);
+  }
+  async deletePurchaseOrder(id) {
+    return api.delete(`/materials/purchase-orders/${id}`);
+  }
+  async purchaseOrderAction(id, action) {
+    return api.post(`/materials/purchase-orders/${id}/${action}`);
+  }
+  async receivePurchaseOrder(id, data) {
+    return api.post(`/materials/purchase-orders/${id}/receive`, data);
+  }
+  async getGoodsReceipts(params = {}) {
+    return api.get('/materials/goods-receipts', { params });
+  }
+  async getGoodsReceipt(id) {
+    return api.get(`/materials/goods-receipts/${id}`);
+  }
+
+  // 销售订单与发货
+  async getSalesOrders(params = {}) {
+    return api.get('/materials/sales-orders', { params });
+  }
+  async getSalesOrder(id) {
+    return api.get(`/materials/sales-orders/${id}`);
+  }
+  async createSalesOrder(data) {
+    return api.post('/materials/sales-orders', data);
+  }
+  async updateSalesOrder(id, data) {
+    return api.put(`/materials/sales-orders/${id}`, data);
+  }
+  async deleteSalesOrder(id) {
+    return api.delete(`/materials/sales-orders/${id}`);
+  }
+  async salesOrderAction(id, action) {
+    return api.post(`/materials/sales-orders/${id}/${action}`);
+  }
+  async shipSalesOrder(id, data) {
+    return api.post(`/materials/sales-orders/${id}/ship`, data);
+  }
+  async getDeliveryNotes(params = {}) {
+    return api.get('/materials/delivery-notes', { params });
+  }
+  async getDeliveryNote(id) {
+    return api.get(`/materials/delivery-notes/${id}`);
+  }
+
+  // 批次 / 预留 / BOM
+  async getBatches(params = {}) {
+    return api.get('/materials/batches', { params });
+  }
+  async getBatch(id) {
+    return api.get(`/materials/batches/${id}`);
+  }
+  async createBatch(data) {
+    return api.post('/materials/batches', data);
+  }
+  async updateBatch(id, data) {
+    return api.put(`/materials/batches/${id}`, data);
+  }
+  async deleteBatch(id) {
+    return api.delete(`/materials/batches/${id}`);
+  }
+  async getReservations(params = {}) {
+    return api.get('/materials/reservations', { params });
+  }
+  async createReservation(data) {
+    return api.post('/materials/reservations', data);
+  }
+  async reservationAction(id, action) {
+    return api.post(`/materials/reservations/${id}/${action}`);
+  }
+  async getBoms(params = {}) {
+    return api.get('/materials/boms', { params });
+  }
+  async getBom(id) {
+    return api.get(`/materials/boms/${id}`);
+  }
+  async createBom(data) {
+    return api.post('/materials/boms', data);
+  }
+  async updateBom(id, data) {
+    return api.put(`/materials/boms/${id}`, data);
+  }
+  async deleteBom(id) {
+    return api.delete(`/materials/boms/${id}`);
+  }
+
+  // ERP 工作台与经营报表
+  async getErpDashboard() {
+    return api.get('/materials/erp/dashboard');
+  }
+  async getErpReport(type, params = {}) {
+    return api.get(`/materials/erp/reports/${type}`, { params });
+  }
 }
 
 export default new MaterialsService();

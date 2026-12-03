@@ -8,6 +8,7 @@ import './assets/mobile-responsive.css'
 import './styles/design-system.css'
 import './styles/mobile-utils.css'
 import './styles/liquid-glass.css'
+import './styles/erp-material.css'
 
 import App from './App.vue'
 import router from './router'

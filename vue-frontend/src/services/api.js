@@ -58,6 +58,10 @@ api.interceptors.response.use(
     const status = error.response?.status;
     const errorData = error.response?.data;
     
+    if (status === 429 && errorData?.code === 'ACCOUNT_LOCKED') {
+      ElMessage.error(errorData?.error || '登录失败次数过多，请稍后再试')
+      return Promise.reject(error)
+    }
     if (status === 401) {
       const isAuthError = errorData?.code === 'AUTHENTICATION_ERROR';
       

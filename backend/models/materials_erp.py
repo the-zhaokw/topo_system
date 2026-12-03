@@ -240,6 +240,7 @@ class PurchaseOrder(db.Model):
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
+    supplier = relationship('Supplier')
     items = relationship('PurchaseOrderItem', backref='order', cascade='all, delete-orphan')
 
     def to_dict(self, with_items=False):

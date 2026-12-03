@@ -66,6 +66,12 @@ def require_project_permission(perm_code):
 
 logger = logging.getLogger(__name__)
 
+
+def _is_project_admin(user):
+    """统一判断系统管理员（兼容 position 权限模型，不再依赖已废弃的 role 字段）。"""
+    return bool(user and _is_system_admin(user))
+
+
 def get_log_manager_safe():
     """延迟获取日志管理器，避免在模块加载时调用"""
     from logging_config import get_log_manager
@@ -174,7 +180,7 @@ def get_projects():
         query = db.session.query(Project).options(
             joinedload(Project.members).joinedload(ProjectMember.user)
         ).join(ProjectMember).filter(ProjectMember.user_id == user_id)
-    elif current_user.role == UserRole.ADMIN.value:
+    elif _is_project_admin(current_user):
         # 管理员可以查看所有项目
         query = db.session.query(Project).options(
             joinedload(Project.members).joinedload(ProjectMember.user)
@@ -328,7 +334,7 @@ def get_project(project_id):
         return jsonify({'error': '项目不存在'}), 404
     
     # 检查权限：管理员可以查看所有项目，普通用户只能查看自己参与的项目
-    if current_user.role != UserRole.ADMIN.value:
+    if not _is_project_admin(current_user):
         member = db.session.query(ProjectMember).filter_by(
             project_id=project_id,
             user_id=current_user_id
@@ -741,7 +747,7 @@ def update_project(project_id):
         return jsonify({'error': '项目不存在'}), 404
     
     # 检查权限：只有管理员、项目经理或创建者可以更新项目
-    if current_user.role != UserRole.ADMIN.value and \
+    if not _is_project_admin(current_user) and \
        project.manager_id != current_user_id and \
        project.owner_id != current_user_id:
         log_manager.log_audit(
@@ -1069,7 +1075,7 @@ def get_project_members(project_id):
     if not project:
         return jsonify({'error': '项目不存在'}), 404
 
-    if current_user.role != UserRole.ADMIN.value:
+    if not _is_project_admin(current_user):
         member = db.session.query(ProjectMember).filter_by(
             project_id=project_id,
             user_id=current_user_id
@@ -1212,7 +1218,7 @@ def add_project_member(project_id):
         return jsonify({'error': '项目不存在'}), 404
     
     # 检查权限：只有管理员或项目经理可以添加成员
-    if current_user.role != UserRole.ADMIN.value and project.manager_id != current_user_id:
+    if not _is_project_admin(current_user) and project.manager_id != current_user_id:
         return jsonify({'error': '无权限添加项目成员'}), 403
     
     # 验证输入
@@ -1292,7 +1298,7 @@ def update_project_member(project_id, member_id):
         return jsonify({'error': '项目不存在'}), 404
     
     # 检查权限：只有管理员或项目经理可以更新成员角色
-    if current_user.role != UserRole.ADMIN.value and project.manager_id != current_user_id:
+    if not _is_project_admin(current_user) and project.manager_id != current_user_id:
         return jsonify({'error': '无权限更新项目成员'}), 403
     
     # 查找项目成员
@@ -1354,7 +1360,7 @@ def remove_project_member(project_id, member_id):
         return jsonify({'error': '项目不存在'}), 404
     
     # 检查权限：只有管理员或项目经理可以删除成员
-    if current_user.role != UserRole.ADMIN.value and project.manager_id != current_user_id:
+    if not _is_project_admin(current_user) and project.manager_id != current_user_id:
         return jsonify({'error': '无权限删除项目成员'}), 403
     
     # 查找项目成员
@@ -1413,7 +1419,7 @@ def delete_project(project_id):
     print(f"找到项目: {project.name}, owner_id={project.owner_id}")
     
     # 检查权限：只有管理员或创建者可以删除项目
-    if current_user.role != UserRole.ADMIN.value and project.owner_id != current_user_id:
+    if not _is_project_admin(current_user) and project.owner_id != current_user_id:
         print(f"权限不足: current_user_role={current_user.role}, project_owner_id={project.owner_id}")
         return jsonify({'error': '无权限删除此项目'}), 403
     

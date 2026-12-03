@@ -36,6 +36,20 @@ const SerialNumberList = () => import('@/views/SerialNumberList.vue')
 const MaterialRelationshipList = () => import('@/views/MaterialRelationshipList.vue')
 const MaterialReport = () => import('@/views/MaterialReport.vue')
 
+// ERP 物料管理扩展组件
+const MaterialDashboard = () => import('@/views/MaterialDashboard.vue')
+const SupplierList = () => import('@/views/SupplierList.vue')
+const UnitList = () => import('@/views/UnitList.vue')
+const PurchaseRequisitionList = () => import('@/views/PurchaseRequisitionList.vue')
+const PurchaseOrderList = () => import('@/views/PurchaseOrderList.vue')
+const SalesOrderList = () => import('@/views/SalesOrderList.vue')
+const MaterialDocumentList = () => import('@/views/MaterialDocumentList.vue')
+const InventoryCheckList = () => import('@/views/InventoryCheckList.vue')
+const MaterialBatchList = () => import('@/views/MaterialBatchList.vue')
+const StockReservationList = () => import('@/views/StockReservationList.vue')
+const MaterialBomList = () => import('@/views/MaterialBomList.vue')
+const ErpReport = () => import('@/views/ErpReport.vue')
+
 // 合同管理组件
 const ContractList = () => import('@/views/ContractList.vue')
 const ContractDetail = () => import('@/views/ContractDetail.vue')
@@ -484,9 +498,87 @@ const routes = [
   {
     path: '/materials',
     name: 'MaterialManagement',
-    redirect: '/materials/list',
+    redirect: '/materials/dashboard',
     meta: { requiresAuth: true },
     children: [
+      {
+        path: 'dashboard',
+        name: 'MaterialDashboard',
+        component: MaterialDashboard,
+        meta: { requiresAuth: true }
+      },
+      {
+        path: 'suppliers',
+        name: 'SupplierList',
+        component: SupplierList,
+        meta: { requiresAuth: true }
+      },
+      {
+        path: 'units',
+        name: 'UnitList',
+        component: UnitList,
+        meta: { requiresAuth: true }
+      },
+      {
+        path: 'requisitions',
+        name: 'PurchaseRequisitionList',
+        component: PurchaseRequisitionList,
+        meta: { requiresAuth: true }
+      },
+      {
+        path: 'purchase-orders',
+        name: 'PurchaseOrderList',
+        component: PurchaseOrderList,
+        meta: { requiresAuth: true }
+      },
+      {
+        path: 'sales-orders',
+        name: 'SalesOrderList',
+        component: SalesOrderList,
+        meta: { requiresAuth: true }
+      },
+      {
+        path: 'goods-receipts',
+        name: 'GoodsReceiptList',
+        component: MaterialDocumentList,
+        meta: { requiresAuth: true }
+      },
+      {
+        path: 'delivery-notes',
+        name: 'DeliveryNoteList',
+        component: MaterialDocumentList,
+        meta: { requiresAuth: true }
+      },
+      {
+        path: 'inventory-checks',
+        name: 'InventoryCheckList',
+        component: InventoryCheckList,
+        meta: { requiresAuth: true }
+      },
+      {
+        path: 'batches',
+        name: 'MaterialBatchList',
+        component: MaterialBatchList,
+        meta: { requiresAuth: true }
+      },
+      {
+        path: 'reservations',
+        name: 'StockReservationList',
+        component: StockReservationList,
+        meta: { requiresAuth: true }
+      },
+      {
+        path: 'boms',
+        name: 'MaterialBomList',
+        component: MaterialBomList,
+        meta: { requiresAuth: true }
+      },
+      {
+        path: 'erp-reports',
+        name: 'ErpReport',
+        component: ErpReport,
+        meta: { requiresAuth: true }
+      },
       {
         path: 'categories',
         name: 'MaterialCategoryList',
@@ -719,14 +811,23 @@ function getRequiredModuleCode(path) {
   return null
 }
 
+// 统一角色匹配：兼容 position 权限模型，超管/管理员放行
+function roleMatches(user, allowedRoles) {
+  if (!Array.isArray(allowedRoles) || allowedRoles.length === 0) return true
+  if (!user) return false
+  if (user.is_super_admin || user.is_admin) return true
+  const role = user.role || user.position || ''
+  return allowedRoles.some(r => r === role)
+}
+
 // 检查用户是否有权限访问指定路径
-function hasPermission(path, userRole) {
+function hasPermission(path, user) {
   for (const [routePath, config] of Object.entries(permissionConfig)) {
     if (path.startsWith(routePath)) {
-      return config.allowedRoles.includes(userRole)
+      return roleMatches(user, config.allowedRoles)
     }
   }
-  // 默认允许访问
+  // 未配置的路由不在此处拦截（由模块权限/module 权限与后端最终鉴权负责）
   return true
 }
 
@@ -827,10 +928,10 @@ function continueHandleRoute(to, next, userStore) {
     }
   }
 
-  // 首先检查路由的 meta.allowedRoles 配置
-  const userRole = userStore.currentUser?.role
+  // 首先检查路由的 meta.allowedRoles 配置（统一用 roleMatches，兼容 position 模型）
+  const currentUser = userStore.currentUser
   if (to.meta?.allowedRoles) {
-    if (!to.meta.allowedRoles.includes(userRole)) {
+    if (!roleMatches(currentUser, to.meta.allowedRoles)) {
       next('/dashboard')
       setTimeout(() => {
         import('element-plus').then(({ ElMessage }) => {
@@ -839,7 +940,7 @@ function continueHandleRoute(to, next, userStore) {
       }, 100)
       return
     }
-  } else if (!hasPermission(to.path, userRole)) {
+  } else if (!hasPermission(to.path, currentUser)) {
     next('/dashboard')
     setTimeout(() => {
       import('element-plus').then(({ ElMessage }) => {

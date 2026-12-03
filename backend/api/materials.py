@@ -2246,9 +2246,15 @@ class InventoryCheckResource(Resource):
     def post(self):
         """创建盘点单"""
         from enhanced_app import app, InventoryCheck, InventoryCheckDetail, Inventory, Material, Location
+        data = request.get_json()
+        # 在原始请求上下文中解析登录用户，避免嵌套 app_context 丢失 JWT 上下文
+        try:
+            from flask_jwt_extended import get_jwt_identity
+            created_by = int(data.get('created_by') or get_jwt_identity())
+        except Exception:
+            created_by = None
         with app.app_context():
             db = get_db()
-            data = request.get_json()
             
             # 验证必填字段
             required_fields = ['warehouse_id', 'check_type', 'check_date']
@@ -2339,14 +2345,18 @@ class InventoryCheckResource(Resource):
                     detail = db.session.get(InventoryCheckDetail, detail_data['id'])
                     if detail and detail.check_id == check_id:
                         if 'actual_quantity' in detail_data:
+                            was_checked = detail.actual_quantity is not None and detail.actual_quantity > 0
                             detail.actual_quantity = detail_data['actual_quantity']
                             detail.difference = detail.actual_quantity - detail.system_quantity
+                            detail.variance_quantity = detail.difference
                             detail.checked_by = detail_data.get('checked_by', 'system')
                             detail.checked_at = now_china()
-                            
-                            # 更新已盘点项数
-                            if detail.actual_quantity is not None and check.checked_items < check.total_items:
-                                check.checked_items += 1
+                            if 'reason' in detail_data:
+                                detail.reason = detail_data['reason']
+
+                            # 更新已盘点项数（重复录入不重复计数）
+                            if detail.actual_quantity is not None and not was_checked:
+                                check.checked_items = min(check.total_items, (check.checked_items or 0) + 1)
             
             db.session.commit()
             

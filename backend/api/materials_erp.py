@@ -194,6 +194,25 @@ def _sync_batch(material_id, warehouse_id, location_id, batch_no, quantity, dire
         batch.quantity = max(0, _num(batch.quantity) - quantity)
 
 
+def _bom_items_from_payload(rows):
+    """BOM 明细不包含价格字段，单独构造。"""
+    items = []
+    for row in rows or []:
+        if not isinstance(row, dict) or not row.get('material_id'):
+            raise ValueError('BOM 明细缺少物料')
+        quantity = _num(row.get('quantity'), 1)
+        if quantity <= 0:
+            raise ValueError('BOM 明细用量必须大于 0')
+        items.append(MaterialBomItem(
+            material_id=int(row['material_id']), quantity=quantity,
+            unit=row.get('unit'), loss_rate=_num(row.get('loss_rate')),
+            remark=row.get('remark'),
+        ))
+    if not items:
+        raise ValueError('BOM 至少需要一条组件明细')
+    return items
+
+
 def _items_from_payload(rows, item_model, key_map):
     """构造单据明细，返回 (items, total_amount)"""
     items, total = [], 0.0
@@ -1164,16 +1183,14 @@ class BomListResource(Resource):
             query = query.filter(MaterialBom.name.contains(request.args['keyword']) |
                                  MaterialBom.bom_no.contains(request.args['keyword']))
         return _paged(query.order_by(MaterialBom.id.desc()),
-                      lambda row: row.to_dict())
+                      lambda row: row.to_dict(with_items=True))
 
     def post(self):
         data = request.get_json() or {}
         if not data.get('name') or not data.get('product_material_id'):
             return {'error': 'BOM 名称和成品物料必填'}, 400
         try:
-            items, _ = _items_from_payload(
-                data.get('items') or [], MaterialBomItem,
-                {'unit': 'unit', 'loss_rate': 'loss_rate', 'remark': 'remark'})
+            items = _bom_items_from_payload(data.get('items') or [])
         except ValueError as exc:
             return {'error': str(exc)}, 400
         bom = MaterialBom(
@@ -1212,9 +1229,7 @@ class BomResource(Resource):
             row.product_material_id = int(data['product_material_id'])
         if data.get('items'):
             try:
-                items, _ = _items_from_payload(
-                    data['items'], MaterialBomItem,
-                    {'unit': 'unit', 'loss_rate': 'loss_rate', 'remark': 'remark'})
+                items = _bom_items_from_payload(data['items'])
             except ValueError as exc:
                 return {'error': str(exc)}, 400
             for old_item in list(row.items):

@@ -4,10 +4,52 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from datetime import datetime, timedelta
 from utils.time_utils import now_china
 import re
+import time
+import threading
 import logging
 import traceback
 
 logger = logging.getLogger(__name__)
+
+# 登录失败锁定（内存级，无需数据库迁移）：按 IP + 用户名计数
+_LOGIN_FAILURES = {}
+_LOGIN_FAILURES_LOCK = threading.Lock()
+LOGIN_MAX_FAILURES = 5
+LOGIN_LOCK_SECONDS = 15 * 60
+
+
+def _login_key(username):
+    return (request.remote_addr or 'unknown', username)
+
+
+def _is_login_locked(username):
+    key = _login_key(username)
+    with _LOGIN_FAILURES_LOCK:
+        state = _LOGIN_FAILURES.get(key)
+        if not state:
+            return 0
+        if state['locked_until'] and state['locked_until'] > time.time():
+            return int(state['locked_until'] - time.time()) + 1
+        # 锁定已过期，重置
+        if state['locked_until'] and state['locked_until'] <= time.time():
+            _LOGIN_FAILURES.pop(key, None)
+        return 0
+
+
+def _record_login_failure(username):
+    key = _login_key(username)
+    with _LOGIN_FAILURES_LOCK:
+        state = _LOGIN_FAILURES.setdefault(key, {'count': 0, 'locked_until': 0})
+        state['count'] += 1
+        if state['count'] >= LOGIN_MAX_FAILURES:
+            state['locked_until'] = time.time() + LOGIN_LOCK_SECONDS
+            logger.warning(f"登录失败次数过多，账号 {username} 来自 {request.remote_addr} 已锁定 {LOGIN_LOCK_SECONDS} 秒")
+        return state['count']
+
+
+def _clear_login_failures(username):
+    with _LOGIN_FAILURES_LOCK:
+        _LOGIN_FAILURES.pop(_login_key(username), None)
 
 auth_bp = Blueprint('auth', __name__, url_prefix='/auth')
 
@@ -266,6 +308,16 @@ def login():
                 'code': 'VALIDATION_ERROR'
             }), 400
 
+        # 暴力破解防护：检查是否处于锁定状态
+        remaining = _is_login_locked(username)
+        if remaining:
+            return jsonify({
+                'success': False,
+                'error': '登录失败次数过多，请稍后再试',
+                'code': 'ACCOUNT_LOCKED',
+                'retry_after': remaining
+            }), 429
+
         # 延迟导入数据库模型和函数
         from enhanced_app import app
         db = get_db()
@@ -278,6 +330,7 @@ def login():
             user = session.query(User).filter_by(username=username).first()
 
             if not user:
+                _record_login_failure(username)
                 return jsonify({
                     'success': False,
                     'error': '用户名或密码错误',
@@ -294,11 +347,15 @@ def login():
 
             # 验证密码
             if not user.check_password(password):
+                _record_login_failure(username)
                 return jsonify({
                     'success': False,
                     'error': '用户名或密码错误',
                     'code': 'AUTHENTICATION_ERROR'
                 }), 401
+
+            # 登录成功，清除失败计数
+            _clear_login_failures(username)
 
             # 更新用户的last_login时间和状态为在线
             try:
