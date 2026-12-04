@@ -7,9 +7,9 @@ paths += glob.glob(r'd:\topo_system\vue-frontend\src\components\**\*.vue', recur
 failed = []
 for p in paths:
     rel = os.path.relpath(p, r'd:\topo_system\vue-frontend').replace('\\', '/')
-    url = f'http://localhost:3000/src/{rel.replace("src/", "", 1)}'
+    url = f'http://localhost:3333/src/{rel.replace("src/", "", 1)}'
     # rel 已经是 src/... 形式
-    url = f'http://localhost:3000/{rel}'
+    url = f'http://localhost:3333/{rel}'
     try:
         r = requests.get(url, timeout=20)
         if r.status_code != 200:

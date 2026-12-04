@@ -153,7 +153,7 @@
           </el-radio-group>
         </el-form-item>
         <el-form-item label="内容" prop="content">
-          <el-input v-model="form.content" type="textarea" :rows="8" placeholder="请输入日志内容" />
+          <MarkdownEditor v-model="form.content" :rows="8" placeholder="使用 Markdown 编写日志内容" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -194,7 +194,9 @@
         <el-divider />
         <div class="detail-content">
           <div class="content-label">日志内容：</div>
-          <div class="content-body">{{ currentLog.content }}</div>
+          <div class="content-body">
+            <MarkdownEditor :model-value="currentLog.content || ''" preview-only />
+          </div>
         </div>
       </div>
       <template #footer>
@@ -212,6 +214,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, Plus } from '@element-plus/icons-vue'
 import { apiService } from '@/services/api'
 import { parseUTCDate } from '@/utils/dateUtils'
+import MarkdownEditor from '@/components/MarkdownEditor.vue'
 
 const router = useRouter()
 

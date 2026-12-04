@@ -146,7 +146,9 @@
           </div>
         </template>
 
-        <div class="article-content" v-html="renderedContent"></div>
+        <div class="article-content">
+          <MarkdownEditor :model-value="article.content || ''" preview-only />
+        </div>
 
         <el-divider class="article-divider" />
 
@@ -190,10 +192,10 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { marked } from 'marked'
+import MarkdownEditor from '@/components/MarkdownEditor.vue'
 import { Lock, User, Folder, Timer, InfoFilled, Download, Share, Document, Calendar, Star, Collection, Key, Right, View, Back } from '@element-plus/icons-vue'
 import { parseUTCDate } from '@/utils/dateUtils'
 
@@ -217,11 +219,6 @@ const stats = ref({
 })
 
 const shareToken = route.params.token
-
-const renderedContent = computed(() => {
-  if (!article.value?.content) return ''
-  return marked(article.value.content)
-})
 
 // 加载分享内容
 const loadShare = async (pwd = null) => {

@@ -388,7 +388,7 @@ export default defineConfig({
     }
   },
   server: {
-    port: 3000,
+    port: 3333,
     host: '0.0.0.0',
     strictPort: true,
     https: {
@@ -474,7 +474,7 @@ services:
 
 #### 重要说明（Important Notes）
 
-1. **Blob URLs**: The error `blob: http://172.18.36.249:3000/...` occurs because:
+1. **Blob URLs**: The error `blob: http://172.18.36.249:3333/...` occurs because:
    - The page is served over HTTP
    - Blob URLs inherit the parent's insecure context
    - Solution: Always serve over HTTPS
@@ -609,7 +609,7 @@ services:
 
 ### 开发环境
 - 后端：http://localhost:5000
-- 前端：http://localhost:3000
+- 前端：http://localhost:3333
 - 数据库：SQLite本地文件
 
 ### 测试环境

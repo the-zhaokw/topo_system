@@ -138,7 +138,7 @@ const fetchBugs = async () => {
 
 | 服务 | 地址 | 账号 |
 |------|------|------|
-| 前端 | http://localhost:3000 | admin / admin123 |
+| 前端 | http://localhost:3333 | admin / admin123 |
 | 后端 API | http://localhost:5000/api | - |
 
 ---
@@ -299,7 +299,7 @@ npm run dev
 
 #### 5. 访问应用
 
-- **前端**: http://localhost:3000（如果是本地访问）或 http://your-server-ip:3000
+- **前端**: http://localhost:3333（如果是本地访问）或 http://your-server-ip:3333
 - **后端 API**: http://localhost:5000/api
 
 ---
@@ -437,7 +437,7 @@ npm run dev
 
 #### 访问应用
 
-- **前端**: 点击弹出的 http://localhost:3000 链接，或使用服务器IP访问
+- **前端**: 点击弹出的 http://localhost:3333 链接，或使用服务器IP访问
 - **后端 API**: http://localhost:5000/api
 
 #### 调试

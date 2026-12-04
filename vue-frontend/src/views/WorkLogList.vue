@@ -347,14 +347,12 @@
         </el-form-item>
 
         <el-form-item label="内容" prop="content">
-          <el-input
+          <MarkdownEditor
             v-model="form.content"
-            type="textarea"
             :rows="8"
-            placeholder="请输入工作内容..."
-            maxlength="5000"
-            show-word-limit>
-          </el-input>
+            placeholder="使用 Markdown 编写日志，例如：# 标题、**重点**、- 列表"
+            :maxlength="5000"
+            show-word-limit />
         </el-form-item>
       </el-form>
 
@@ -369,22 +367,22 @@
     <el-dialog
       v-model="detailVisible"
       title="工作日志详情"
-      width="700px"
-      class="custom-dialog">
+      width="900px"
+      class="custom-dialog detail-dialog">
       <div class="log-detail" v-if="currentLog">
-        <el-descriptions :column="2" border>
-          <el-descriptions-item label="标题" :span="2">
+        <el-descriptions :column="isMobile ? 1 : 4" border size="small" class="detail-descriptions">
+          <el-descriptions-item label="标题" :span="isMobile ? 1 : 2">
             {{ currentLog.title }}
           </el-descriptions-item>
           <el-descriptions-item label="来源">
             <el-tag v-if="currentLog.log_source === 'project_log'" type="warning" size="small">项目日志</el-tag>
             <el-tag v-else type="primary" size="small">工作日志</el-tag>
           </el-descriptions-item>
-          <el-descriptions-item label="作者">
-            {{ currentLog.user_name || currentLog.creator_name || '-' }}
-          </el-descriptions-item>
           <el-descriptions-item label="类型">
             {{ getWorkTypeText(currentLog.work_type, currentLog.log_source) }}
+          </el-descriptions-item>
+          <el-descriptions-item label="作者">
+            {{ currentLog.user_name || currentLog.creator_name || '-' }}
           </el-descriptions-item>
           <el-descriptions-item label="日期">
             {{ formatDate(currentLog.log_date) }}
@@ -397,7 +395,7 @@
               {{ currentLog.status === 'completed' ? '已完成' : '草稿' }}
             </el-tag>
           </el-descriptions-item>
-          <el-descriptions-item label="关联项目" :span="2">
+          <el-descriptions-item label="关联项目" :span="isMobile ? 1 : 2">
             <el-link v-if="currentLog.project_id" type="primary" @click="$router.push(`/projects/${currentLog.project_id}`)">
               {{ currentLog.project_name }}
             </el-link>
@@ -409,8 +407,10 @@
           <el-descriptions-item label="更新时间">
             {{ formatDate(currentLog.updated_at) }}
           </el-descriptions-item>
-          <el-descriptions-item label="内容" :span="2">
-            <div class="content-box">{{ currentLog.content }}</div>
+          <el-descriptions-item label="内容" :span="isMobile ? 1 : 4">
+            <div class="content-box">
+              <MarkdownEditor :model-value="currentLog.content || ''" preview-only />
+            </div>
           </el-descriptions-item>
         </el-descriptions>
       </div>
@@ -467,10 +467,13 @@ import { Search, Refresh, Plus, View, Edit, Delete, ArrowLeft, Document, Clock, 
 import { apiService } from '@/services/api'
 import { formatDate as formatDateUtil, parseUTCDate } from '@/utils/dateUtils'
 import { useUserStore } from '@/stores/user'
+import { useResponsive } from '@/composables/useResponsive'
+import MarkdownEditor from '@/components/MarkdownEditor.vue'
 
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
+const { isMobile } = useResponsive()
 const currentUser = computed(() => userStore.currentUser)
 const isDepartmentManager = computed(() => {
   const user = currentUser.value
@@ -722,49 +725,22 @@ const refreshData = () => {
   loadStatistics()
 }
 
-const openCreateDialog = () => {
-  dialogMode.value = 'create'
-  Object.keys(form).forEach(key => {
-    if (key === 'log_date') {
-      form[key] = new Date().toISOString().split('T')[0]
-    } else if (key === 'hours_spent') {
-      form[key] = 0
-    } else if (key === 'status') {
-      form[key] = 'draft'
-    } else if (key === 'work_type') {
-      form[key] = 'daily'
-    } else if (key === 'project_id') {
-      form[key] = null
-    } else if (key === 'start_date' || key === 'end_date') {
-      form[key] = null
-    } else {
-      form[key] = ''
-    }
-  })
-  dialogVisible.value = true
-}
+const openCreateDialog = () => router.push('/work-logs/new')
 
 const openEditDialog = (row) => {
-  dialogMode.value = 'edit'
-  currentLog.value = row
-  form.title = row.title
-  form.content = row.content
-  form.log_date = row.log_date ? row.log_date.split('T')[0] : ''
-  form.work_type = row.work_type || 'daily'
-  form.project_id = row.project_id || null
-  form.hours_spent = row.hours_spent || 0
-  form.status = row.status || 'draft'
-  form.start_date = row.start_date || null
-  form.end_date = row.end_date || null
-  dialogVisible.value = true
+  if (row.log_source === 'project_log') {
+    goToProjectLog(row)
+    return
+  }
+  router.push(`/work-logs/${row.id}/edit`)
 }
 
-const viewDetail = async (row) => {
-  currentLog.value = row
-  detailVisible.value = true
-  if (row.log_source !== 'project_log') {
-    await loadActivities(row.id)
+const viewDetail = (row) => {
+  if (row.log_source === 'project_log') {
+    goToProjectLog(row)
+    return
   }
+  router.push(`/work-logs/${row.id}`)
 }
 
 const goToProjectLog = (row) => {
@@ -776,13 +752,10 @@ const goToProjectLog = (row) => {
 }
 
 const openEditFromDetail = () => {
-  if (currentLog.value?.log_source === 'project_log') {
-    goToProjectLog(currentLog.value)
-    detailVisible.value = false
-    return
+  if (currentLog.value) {
+    openEditDialog(currentLog.value)
   }
   detailVisible.value = false
-  openEditDialog(currentLog.value)
 }
 
 const handleSubmit = async () => {
@@ -1372,12 +1345,11 @@ onMounted(() => {
 
 /* 详情内容 */
 .content-box {
-  white-space: pre-wrap;
   word-break: break-word;
   background: #f8fafc;
-  padding: 16px;
+  padding: 4px;
   border-radius: 10px;
-  max-height: 300px;
+  max-height: 520px;
   overflow-y: auto;
   border: 1px solid #e2e8f0;
   color: #475569;
@@ -1403,6 +1375,28 @@ onMounted(() => {
 
 :deep(.custom-dialog .el-dialog__body) {
   padding: 24px;
+}
+
+:deep(.detail-dialog .el-dialog__body) {
+  padding: 16px 24px;
+}
+
+/* 详情信息紧凑布局 */
+.detail-descriptions :deep(.el-descriptions__body .el-descriptions__table .el-descriptions__cell) {
+  padding: 8px 12px;
+}
+
+.detail-descriptions :deep(.el-descriptions__body .el-descriptions__table .el-descriptions__label) {
+  width: 76px;
+  min-width: 76px;
+  white-space: nowrap;
+  color: #64748b;
+  font-weight: 500;
+}
+
+.detail-descriptions :deep(.el-descriptions__body .el-descriptions__table .el-descriptions__content) {
+  line-height: 1.4;
+  color: #1e293b;
 }
 
 /* 动画 */

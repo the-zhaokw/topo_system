@@ -312,7 +312,7 @@ VITE_API_BASE_URL=http://localhost:5000/api
 npm run dev
 ```
 
-前端服务将在 http://localhost:3000 启动（如果端口被占用，会自动使用其他端口）
+前端服务将在 http://localhost:3333 启动（端口固定为 3333）
 
 4. **构建生产版本**
 ```bash
@@ -336,7 +336,7 @@ npm run dev
 ```
 
 3. **访问系统**
-- 前端地址: http://localhost:3000
+- 前端地址: http://localhost:3333
 - 后端API: http://localhost:5000/api
 - API文档: http://localhost:5000/api/docs (如果启用了Swagger)
 
@@ -381,7 +381,7 @@ LOG_LEVEL=INFO                       # 日志级别：DEBUG/INFO/WARNING/ERROR
 LOG_FILE=logs/app.log                # 日志文件路径
 
 # CORS配置
-CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
+CORS_ORIGINS=http://localhost:3333,http://127.0.0.1:3333
 ```
 
 ### 前端配置

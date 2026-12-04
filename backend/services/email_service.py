@@ -192,7 +192,7 @@ TOPO系统
 
         deadline_info = f'\n评审截止: {deadline}' if deadline else ''
 
-        app_url = os.environ.get('APP_URL', 'http://localhost:3000')
+        app_url = os.environ.get('APP_URL', 'http://localhost:3333')
         full_link = f'{app_url}{review_link}' if review_link else app_url
 
         body = f'''你好！

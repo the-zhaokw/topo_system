@@ -341,7 +341,7 @@
                       </div>
                     </div>
                   </div>
-                  <div class="card-summary">{{ article.summary || article.content?.substring(0, 100) + '...' }}</div>
+                  <div class="card-summary">{{ summaryText(article) }}</div>
                   <div class="card-tags" v-if="article.tags && article.tags.length">
                     <el-tag
                       v-for="tag in article.tags.slice(0, 3)"
@@ -767,6 +767,19 @@ const formatNumber = (num) => {
 const formatDate = (date) => {
   if (!date) return ''
   return parseUTCDate(date).toLocaleDateString('zh-CN')
+}
+
+// 卡片摘要：去除 Markdown 标记，避免展示原始符号
+const summaryText = (article) => {
+  const raw = String(article.summary || article.content || '')
+  const text = raw
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`[^`]*`/g, ' ')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/[#>*~_-]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return text ? `${text.slice(0, 100)}${text.length > 100 ? '...' : ''}` : '暂无摘要'
 }
 
 // 格式化相对时间

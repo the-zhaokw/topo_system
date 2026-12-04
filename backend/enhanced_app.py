@@ -125,7 +125,7 @@ def serve_upload(filename):
 # CORS 来源白名单：默认仅本地开发前端；生产通过 CORS_ORIGINS 环境变量显式配置
 ALLOWED_ORIGINS = [o.strip() for o in os.environ.get(
     'CORS_ORIGINS',
-    'http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000,http://127.0.0.1:5173'
+    'http://localhost:3333,http://localhost:5173,http://127.0.0.1:3333,http://127.0.0.1:5173'
 ).split(',') if o.strip()]
 
 cors = CORS(app, resources={

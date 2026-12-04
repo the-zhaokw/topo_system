@@ -2,7 +2,7 @@
   <div class="project-log-list">
     <ListPageLayout title="项目日志" subtitle="记录项目进展、工时与阶段总结">
       <template #actions>
-        <el-button type="primary" @click="showCreateDialog = true" v-if="currentUser">
+        <el-button type="primary" class="btn-gradient" @click="createLog" v-if="currentUser">
           <el-icon><Plus /></el-icon>
           新建日志
         </el-button>
@@ -566,32 +566,22 @@ const handleCurrentChange = () => {
   fetchLogs()
 }
 
-const viewLogDetail = async (log) => {
-  try {
-    const response = await apiService.workLogs.getById(log.id)
-    currentLog.value = response.log || response
-    showDetailDialog.value = true
-  } catch (error) {
-    console.error('获取日志详情失败:', error)
-    ElMessage.error('获取日志详情失败')
+const createLog = () => {
+  if (projectId.value) {
+    router.push(`/projects/${projectId.value}/logs/new`)
+  }
+}
+
+const viewLogDetail = (log) => {
+  if (projectId.value) {
+    router.push(`/projects/${projectId.value}/logs/${log.id}`)
   }
 }
 
 const editLog = (log) => {
-  if (typeof log === 'object' && log.id) {
-    currentLog.value = log
+  if (projectId.value) {
+    router.push(`/projects/${projectId.value}/logs/${log.id}/edit`)
   }
-  editingLog.value = log
-  logForm.title = log.title
-  logForm.content = log.content
-  logForm.work_type = log.work_type || 'daily'
-  logForm.status = log.status || 'draft'
-  logForm.log_date = log.log_date ? log.log_date.split('T')[0] : null
-  logForm.hours_spent = log.hours_spent || 0
-  logForm.start_date = log.start_date || null
-  logForm.end_date = log.end_date || null
-  showDetailDialog.value = false
-  showCreateDialog.value = true
 }
 
 const resetForm = () => {
@@ -700,6 +690,36 @@ onUnmounted(() => {
 <style scoped>
 .project-log-list {
   padding: 20px;
+}
+
+/* 与工作日志一致的渐变页头 */
+.project-log-list :deep(.lp-header) {
+  position: relative;
+  overflow: hidden;
+  padding: 22px 26px;
+  margin-bottom: 4px;
+  border-radius: 18px;
+  color: #fff;
+  background: linear-gradient(120deg, #1d4ed8 0%, #2563eb 45%, #7c3aed 100%);
+  box-shadow: 0 18px 40px -18px rgba(37, 99, 235, 0.65);
+}
+
+.project-log-list :deep(.lp-title),
+.project-log-list :deep(.lp-subtitle) {
+  color: #fff;
+}
+
+.project-log-list :deep(.lp-actions .el-button--primary) {
+  background: linear-gradient(135deg, #60a5fa 0%, #2563eb 100%);
+  border-color: transparent;
+}
+
+.project-log-list :deep(.stats-card),
+.project-log-list :deep(.filter-card),
+.project-log-list :deep(.log-list-card) {
+  border-radius: 14px;
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  box-shadow: 0 8px 24px -18px rgba(15, 23, 42, 0.3);
 }
 
 .project-filter-tip {

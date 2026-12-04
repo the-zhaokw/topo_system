@@ -43,7 +43,7 @@ class Config:
     JSON_SORT_KEYS = False
     
     # CORS配置：默认仅允许本地开发来源，生产通过 CORS_ORIGINS 环境变量配置
-    CORS_ORIGINS = os.environ.get('CORS_ORIGINS', 'http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000,http://127.0.0.1:5173').split(',')
+    CORS_ORIGINS = os.environ.get('CORS_ORIGINS', 'http://localhost:3333,http://localhost:5173,http://127.0.0.1:3333,http://127.0.0.1:5173').split(',')
     CORS_METHODS = ["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"]
     CORS_ALLOW_HEADERS = ["Content-Type", "Authorization", "X-Requested-With", "Accept", "Origin"]
     CORS_MAX_AGE = 86400

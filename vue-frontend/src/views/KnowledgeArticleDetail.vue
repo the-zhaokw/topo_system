@@ -104,7 +104,9 @@
             <el-divider class="custom-divider" />
 
             <!-- 文章内容 -->
-            <div class="article-content" v-html="renderedContent"></div>
+            <div class="article-content">
+              <MarkdownEditor :model-value="article.content || ''" preview-only />
+            </div>
 
             <!-- 统计信息 -->
             <div class="article-stats-bar">
@@ -318,7 +320,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { marked } from 'marked'
+import MarkdownEditor from '@/components/MarkdownEditor.vue'
 import { useUserStore } from '@/stores/user'
 import { parseUTCDate } from '@/utils/dateUtils'
 import {
@@ -366,12 +368,6 @@ const isAdmin = computed(() => {
 const canEdit = computed(() => {
   if (isAdmin.value) return true
   return userStore.currentUser?.id === article.value?.author_id
-})
-
-// 渲染 Markdown 内容
-const renderedContent = computed(() => {
-  if (!article.value?.content) return ''
-  return marked(article.value.content, { sanitize: true })
 })
 
 // API 请求

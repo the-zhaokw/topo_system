@@ -1,6 +1,6 @@
 import requests, re, json
 
-r = requests.get('http://localhost:3000/src/views/WarehouseList.vue')
+r = requests.get('http://localhost:3333/src/views/WarehouseList.vue')
 print('Status:', r.status_code)
 t = r.text
 m = re.search(r'new ErrorOverlay\((\{.*?\})\)\s*</script>', t, re.S)

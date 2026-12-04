@@ -65,7 +65,9 @@
     </div>
 
     <!-- 文章内容 -->
-    <div class="detail-content" v-html="renderedContent"></div>
+    <div class="detail-content">
+      <MarkdownEditor :model-value="props.article.content || ''" preview-only />
+    </div>
 
     <!-- 统计信息 -->
     <div class="detail-stats">
@@ -150,7 +152,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { marked } from 'marked'
+import MarkdownEditor from '@/components/MarkdownEditor.vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { parseUTCDate } from '@/utils/dateUtils'
@@ -189,12 +191,6 @@ const canEdit = computed(() => {
 const isLiked = ref(false)
 const newComment = ref('')
 const comments = ref([])
-
-// 渲染 Markdown 内容
-const renderedContent = computed(() => {
-  if (!props.article.content) return ''
-  return marked(props.article.content, { sanitize: true })
-})
 
 // API 请求
 const apiRequest = async (url, options = {}) => {

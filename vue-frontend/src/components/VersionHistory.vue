@@ -90,16 +90,18 @@
           <span>时间: {{ formatDate(detailDialog.version?.created_at) }}</span>
         </div>
         <el-divider />
-        <div class="version-full-content" v-html="renderedContent"></div>
+        <div class="version-full-content">
+          <MarkdownEditor :model-value="detailDialog.version?.content || ''" preview-only />
+        </div>
       </div>
     </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onUnmounted } from 'vue'
+import { ref, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { marked } from 'marked'
+import MarkdownEditor from '@/components/MarkdownEditor.vue'
 import { formatDate } from '@/utils/dateUtils'
 
 const props = defineProps({
@@ -128,11 +130,6 @@ const compareDialog = ref({
 const detailDialog = ref({
   visible: false,
   version: null
-})
-
-const renderedContent = computed(() => {
-  if (!detailDialog.value.version?.content) return ''
-  return marked(detailDialog.value.version.content)
 })
 
 // 加载版本历史

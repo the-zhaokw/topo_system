@@ -10,7 +10,7 @@ export default defineConfig({
     }
   },
   server: {
-    port: 3000,
+    port: 3333,
     host: '0.0.0.0',
     strictPort: true,
     proxy: {
@@ -47,7 +47,7 @@ export default defineConfig({
   },
   // 预览生产构建产物时同样需要代理到 Flask 后端
   preview: {
-    port: 3000,
+    port: 3333,
     host: '0.0.0.0',
     strictPort: true,
     // 允许通过内网穿透域名访问

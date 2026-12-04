@@ -91,6 +91,8 @@ const WorkStatisticsDetail = () => import('@/views/WorkStatisticsDetail.vue')
 
 // 工作日志组件
 const WorkLogList = () => import('@/views/WorkLogList.vue')
+const WorkLogDetail = () => import('@/views/WorkLogDetail.vue')
+const WorkLogEdit = () => import('@/views/WorkLogEdit.vue')
 
 // 项目日志组件
 const ProjectLogList = () => import('@/views/ProjectLogList.vue')
@@ -135,6 +137,24 @@ const routes = [
     path: '/work-logs',
     name: 'WorkLogList',
     component: WorkLogList,
+    meta: { requiresAuth: true }
+  },
+  {
+    path: '/work-logs/new',
+    name: 'WorkLogCreate',
+    component: WorkLogEdit,
+    meta: { requiresAuth: true }
+  },
+  {
+    path: '/work-logs/:id/edit',
+    name: 'WorkLogEdit',
+    component: WorkLogEdit,
+    meta: { requiresAuth: true }
+  },
+  {
+    path: '/work-logs/:id',
+    name: 'WorkLogDetail',
+    component: WorkLogDetail,
     meta: { requiresAuth: true }
   },
   {
@@ -253,6 +273,24 @@ const routes = [
         path: ':projectId/logs',
         name: 'ProjectLogList',
         component: ProjectLogList,
+        meta: { requiresAuth: true }
+      },
+      {
+        path: ':projectId/logs/new',
+        name: 'ProjectLogCreate',
+        component: WorkLogEdit,
+        meta: { requiresAuth: true }
+      },
+      {
+        path: ':projectId/logs/:logId/edit',
+        name: 'ProjectLogEdit',
+        component: WorkLogEdit,
+        meta: { requiresAuth: true }
+      },
+      {
+        path: ':projectId/logs/:logId',
+        name: 'ProjectLogDetail',
+        component: WorkLogDetail,
         meta: { requiresAuth: true }
       },
       {

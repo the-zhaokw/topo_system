@@ -27,11 +27,10 @@
 
           <!-- 内容编辑器 -->
           <el-form-item label="文章内容" required>
-            <RichTextEditor
-              ref="contentEditorRef"
+            <MarkdownEditor
               v-model="form.content"
-              placeholder="请输入文章内容，支持富文本编辑和图片上传"
-              :rows="8"
+              placeholder="使用 Markdown 编写文章内容，支持标题、列表、代码块、表格等"
+              :rows="14"
             />
           </el-form-item>
 
@@ -175,7 +174,7 @@
 import { ref, reactive, onMounted, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Plus, Upload } from '@element-plus/icons-vue'
-import RichTextEditor from '@/components/common/RichTextEditor.vue'
+import MarkdownEditor from '@/components/MarkdownEditor.vue'
 import CategoryManager from './CategoryManager.vue'
 import { useUserStore } from '@/stores/user'
 import { useAllUsers } from '@/composables/useAllUsers'

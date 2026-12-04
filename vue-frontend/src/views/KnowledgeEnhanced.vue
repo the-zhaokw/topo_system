@@ -266,7 +266,7 @@
         </el-form-item>
         
         <el-form-item label="内容">
-          <BlockEditor v-model="articleForm.content" ref="blockEditor" />
+          <MarkdownEditor v-model="articleForm.content" :rows="14" placeholder="使用 Markdown 编写知识内容" />
         </el-form-item>
         
         <el-form-item label="选项">
@@ -340,7 +340,9 @@
         
         <el-divider />
         
-        <div class="article-content" v-html="renderedContent"></div>
+        <div class="article-content">
+          <MarkdownEditor :model-value="currentArticle.content || ''" preview-only />
+        </div>
         
         <!-- 相关文章 -->
         <el-divider content-position="left">相关文章</el-divider>
@@ -396,8 +398,7 @@ import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
-import BlockEditor from '@/components/BlockEditor.vue'
-import { marked } from 'marked'
+import MarkdownEditor from '@/components/MarkdownEditor.vue'
 import { parseUTCDate } from '@/utils/dateUtils'
 
 const router = useRouter()
@@ -464,7 +465,6 @@ const articleForm = reactive({
 })
 
 const currentArticle = ref({})
-const blockEditor = ref(null)
 
 const userStore = useUserStore()
 
@@ -478,12 +478,6 @@ const isAdmin = computed(() => {
 const canEditArticle = computed(() => {
   if (isAdmin.value) return true
   return userStore.currentUser?.id === currentArticle.value.author_id
-})
-
-// 渲染 Markdown
-const renderedContent = computed(() => {
-  if (!currentArticle.value.content) return ''
-  return marked(currentArticle.value.content)
 })
 
 // 格式化日期
@@ -575,11 +569,6 @@ const editCurrentArticle = () => {
 }
 
 const saveArticle = async () => {
-  // 获取编辑器内容
-  if (blockEditor.value) {
-    articleForm.content = blockEditor.value.exportMarkdown()
-  }
-  
   const url = articleForm.id 
     ? `/api/knowledge/articles/${articleForm.id}`
     : '/api/knowledge/articles'
