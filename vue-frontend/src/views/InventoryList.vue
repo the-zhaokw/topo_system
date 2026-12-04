@@ -90,7 +90,7 @@
               <el-option 
                 v-for="material in materials" 
                 :key="material.id" 
-                :label="`${material.code} - ${material.name}`" 
+                :label="`${material.material_code || material.code || ''} - ${material.name}`" 
                 :value="material.id"
               ></el-option>
             </el-select>
@@ -260,13 +260,13 @@
             <el-option 
               v-for="material in materials" 
               :key="material.id" 
-              :label="`${material.code} - ${material.name}`" 
+              :label="`${material.material_code || material.code || ''} - ${material.name}`" 
               :value="material.id"
             ></el-option>
           </el-select>
         </el-form-item>
         <el-form-item label="仓库" prop="warehouse_id">
-          <el-select v-model="transactionForm.warehouse_id" placeholder="请选择仓库" style="width: 100%">
+          <el-select v-model="transactionForm.warehouse_id" placeholder="请选择仓库" style="width: 100%" @change="handleWarehouseChange">
             <el-option 
               v-for="warehouse in warehouses" 
               :key="warehouse.id" 
@@ -461,6 +461,18 @@ export default {
       warehouse_id: [
         { required: true, message: '请选择仓库', trigger: 'change' }
       ],
+      location_id: [
+        {
+          validator: (rule, value, callback) => {
+            if (['in', 'transfer'].includes(transactionForm.value.transaction_type) && !value) {
+              callback(new Error('入库/调拨交易必须指定库位'))
+            } else {
+              callback()
+            }
+          },
+          trigger: 'change'
+        }
+      ],
       quantity: [
         { required: true, message: '请输入数量', trigger: 'blur' }
       ]
@@ -474,6 +486,14 @@ export default {
         location.warehouse_id === transactionForm.value.warehouse_id
       )
     })
+
+    const handleWarehouseChange = () => {
+      const matched = filteredLocations.value
+      transactionForm.value.location_id = matched.length ? matched[0].id : null
+      if (transactionFormRef.value) {
+        transactionFormRef.value.clearValidate(['location_id'])
+      }
+    }
 
     const getStockStatusText = (quantity, safetyStock, maxStock) => {
       if (quantity <= 0) return '缺货'
@@ -582,7 +602,8 @@ export default {
         if (error.errors) {
           ElMessage.error('请检查表单填写是否正确')
         } else {
-          ElMessage.error('交易提交失败：' + error.message)
+          const detail = error.response?.data?.error || error.response?.data?.message || error.message || '未知错误'
+          ElMessage.error('交易提交失败：' + detail)
         }
       } finally {
         submitting.value = false
@@ -658,6 +679,7 @@ export default {
       getStockStatusTag,
       tableRowClassName,
       submitTransaction,
+      handleWarehouseChange,
       resetSearch,
       resetTransactionForm,
       loadInventory,

@@ -258,6 +258,9 @@
             style="width: 100%"
           ></el-input-number>
         </el-form-item>
+        <el-form-item v-if="editMode" label="当前库存">
+          <el-input :model-value="materialForm.total_quantity || 0" disabled></el-input>
+        </el-form-item>
         <el-form-item label="供应商" prop="supplier">
           <el-input v-model="materialForm.supplier" placeholder="请输入供应商名称"></el-input>
         </el-form-item>
@@ -482,6 +485,7 @@ export default {
       unit: '',
       category_id: null,
       safety_stock: 0,
+      total_quantity: 0,
       supplier: '',
       supplier_code: '',
       unit_cost: 0,
@@ -556,7 +560,11 @@ export default {
 
     const editMaterial = (material) => {
       editMode.value = true
-      materialForm.value = { ...material }
+      materialForm.value = {
+        ...material,
+        code: material.material_code || material.code || '',
+        total_quantity: material.total_quantity || 0
+      }
       showCreateDialog.value = true
     }
 
@@ -646,12 +654,16 @@ export default {
       try {
         await materialFormRef.value.validate()
         submitting.value = true
-        
+
+        const payload = { ...materialForm.value }
+        payload.material_code = payload.code
+        delete payload.code
+
         if (editMode.value) {
-          await materialsService.updateMaterial(materialForm.value.id, materialForm.value)
+          await materialsService.updateMaterial(materialForm.value.id, payload)
           ElMessage.success('更新成功')
         } else {
-          await materialsService.createMaterial(materialForm.value)
+          await materialsService.createMaterial(payload)
           ElMessage.success('创建成功')
         }
         
@@ -661,7 +673,8 @@ export default {
         if (error.errors) {
           ElMessage.error('请检查表单填写是否正确')
         } else {
-          ElMessage.error((editMode.value ? '更新' : '创建') + '失败：' + error.message)
+          const detail = error.response?.data?.error || error.response?.data?.message || error.message || '未知错误'
+          ElMessage.error((editMode.value ? '更新' : '创建') + '失败：' + detail)
         }
       } finally {
         submitting.value = false

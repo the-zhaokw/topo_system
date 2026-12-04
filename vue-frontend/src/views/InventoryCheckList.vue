@@ -54,7 +54,7 @@
       <template #header>
         <div class="erp-card-header">
           <span>盘点录入 - {{ detail.check?.check_number || detail.check?.check_no }}</span>
-          <el-button v-if="detail.check?.status !== 'completed'" type="primary" size="small" :loading="saving" @click="saveDetails">保存盘点结果</el-button>
+          <el-button v-if="detail.check?.status !== 'completed'" type="primary" size="small" :loading="saving" @click="saveDetails()">保存盘点结果</el-button>
         </div>
       </template>
       <el-alert v-if="detail.check?.status === 'draft'" type="warning" :closable="false" title="保存后盘点单进入盘点中状态；录入全部实际数量后可点击「完成盘点」。" style="margin-bottom:14px" />
@@ -136,7 +136,7 @@ const saveDetails = async (status = null) => {
     const payload = {
       details: (detail.value.details || []).map((d) => ({ id: d.id, actual_quantity: Number(d.actual_quantity || 0), reason: d.reason })),
     }
-    payload.status = status || 'counting'
+    payload.status = ['draft', 'counting', 'completed'].includes(status) ? status : 'counting'
     await materialsService.updateInventoryCheck(detail.value.check.id, payload)
     ElMessage.success(status === 'completed' ? '盘点已完成' : '保存成功')
     detailVisible.value = false; load()

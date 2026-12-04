@@ -2322,7 +2322,7 @@ class InventoryCheckResource(Resource):
         from enhanced_app import app, InventoryCheck, InventoryCheckDetail
         with app.app_context():
             db = get_db()
-            data = request.get_json()
+            data = request.get_json(silent=True) or {}
             
             check = db.session.get(InventoryCheck, check_id)
             if not check:
@@ -2330,19 +2330,25 @@ class InventoryCheckResource(Resource):
             
             # 更新盘点单状态
             if 'status' in data:
-                check.status = data['status']
-                if data['status'] == 'completed':
+                new_status = data['status']
+                if new_status not in ('draft', 'counting', 'completed'):
+                    return {'error': '无效的盘点状态'}, 400
+                check.status = new_status
+                if new_status == 'completed':
                     check.completed_at = now_china()
             
             # 更新盘点明细
-            if 'details' in data:
+            if isinstance(data.get('details'), list):
                 for detail_data in data['details']:
+                    if not isinstance(detail_data, dict) or not detail_data.get('id'):
+                        continue
                     detail = db.session.get(InventoryCheckDetail, detail_data['id'])
                     if detail and detail.check_id == check_id:
                         if 'actual_quantity' in detail_data:
                             was_checked = detail.actual_quantity is not None and detail.actual_quantity > 0
                             detail.actual_quantity = detail_data['actual_quantity']
-                            detail.difference = detail.actual_quantity - detail.system_quantity
+                            system_quantity = detail.system_quantity or 0
+                            detail.difference = detail.actual_quantity - system_quantity
                             detail.variance_quantity = detail.difference
                             detail.checked_by = detail_data.get('checked_by', 'system')
                             detail.checked_at = now_china()
@@ -2351,7 +2357,7 @@ class InventoryCheckResource(Resource):
 
                             # 更新已盘点项数（重复录入不重复计数）
                             if detail.actual_quantity is not None and not was_checked:
-                                check.checked_items = min(check.total_items, (check.checked_items or 0) + 1)
+                                check.checked_items = min(check.total_items or 0, (check.checked_items or 0) + 1)
             
             db.session.commit()
             
