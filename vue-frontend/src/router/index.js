@@ -91,6 +91,7 @@ const WorkStatisticsDetail = () => import('@/views/WorkStatisticsDetail.vue')
 
 // 工作日志组件
 const WorkLogList = () => import('@/views/WorkLogList.vue')
+const DepartmentLogs = () => import('@/views/DepartmentLogs.vue')
 const WorkLogDetail = () => import('@/views/WorkLogDetail.vue')
 const WorkLogEdit = () => import('@/views/WorkLogEdit.vue')
 
@@ -137,6 +138,12 @@ const routes = [
     path: '/work-logs',
     name: 'WorkLogList',
     component: WorkLogList,
+    meta: { requiresAuth: true }
+  },
+  {
+    path: '/department-logs',
+    name: 'DepartmentLogs',
+    component: DepartmentLogs,
     meta: { requiresAuth: true }
   },
   {

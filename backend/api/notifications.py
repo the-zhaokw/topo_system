@@ -37,7 +37,10 @@ def get_notifications():
     notification_type = request.args.get('type')
     
     # 构建查询
-    query = db.session.query(Notification).filter_by(user_id=current_user_id)
+    # work_log 类型仅作为待办“待我查看”的内部已读标记，不在通知中心展示
+    query = db.session.query(Notification).filter_by(user_id=current_user_id).filter(
+        Notification.type != 'work_log'
+    )
     
     # 已读/未读筛选
     if is_read is not None:
@@ -105,6 +108,8 @@ def get_unread_count():
     unread_count = db.session.query(Notification).filter_by(
         user_id=current_user_id,
         is_read=False
+    ).filter(
+        Notification.type != 'work_log'
     ).count()
     
     return jsonify({
@@ -154,6 +159,8 @@ def mark_all_as_read():
     unread_notifications = db.session.query(Notification).filter_by(
         user_id=current_user_id,
         is_read=False
+    ).filter(
+        Notification.type != 'work_log'
     ).all()
     
     # 批量标记为已读
@@ -243,7 +250,8 @@ def get_notification_type_stats():
         Notification.type,
         func.count(Notification.id).label('count')
     ).filter(
-        Notification.user_id == current_user_id
+        Notification.user_id == current_user_id,
+        Notification.type != 'work_log'
     ).group_by(
         Notification.type
     ).all()

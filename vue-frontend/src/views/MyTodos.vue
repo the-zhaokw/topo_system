@@ -20,87 +20,89 @@
           <div class="title-text">
             <h1>待办事项</h1>
             <p class="subtitle">查看和处理你的待办任务</p>
+            <div class="header-actions">
+              <el-input
+                v-model="searchKeyword"
+                placeholder="搜索待办事项..."
+                prefix-icon="Search"
+                clearable
+                class="search-input"
+              />
+              <el-select v-model="filterCategory" placeholder="筛选类型" clearable class="filter-select">
+                <el-option label="全部" value="" />
+                <el-option label="审批类" value="approval" />
+                <el-option label="Bug相关" value="bug" />
+                <el-option label="评审类" value="review" />
+                <el-option label="合同相关" value="contract" />
+                <el-option label="研发看板" value="rd_kanban" />
+                <el-option v-if="canViewWorkLogTodos" label="待我查看" value="to_view" />
+              </el-select>
+              <el-select v-model="filterPriority" placeholder="筛选优先级" clearable class="filter-select-priority">
+                <el-option label="全部" value="" />
+                <el-option label="紧急" value="urgent" />
+                <el-option label="高" value="high" />
+                <el-option label="中" value="medium" />
+                <el-option label="低" value="low" />
+              </el-select>
+              <el-button type="primary" @click="refreshAll" :loading="loading" class="btn-refresh">
+                <el-icon><Refresh /></el-icon>
+                刷新
+              </el-button>
+            </div>
           </div>
-        </div>
-        <div class="header-actions">
-          <el-input
-            v-model="searchKeyword"
-            placeholder="搜索待办事项..."
-            prefix-icon="Search"
-            clearable
-            class="search-input"
-          />
-          <el-select v-model="filterCategory" placeholder="筛选类型" clearable class="filter-select">
-            <el-option label="全部" value="" />
-            <el-option label="审批类" value="approval" />
-            <el-option label="Bug相关" value="bug" />
-            <el-option label="评审类" value="review" />
-            <el-option label="合同相关" value="contract" />
-            <el-option label="研发看板" value="rd_kanban" />
-          </el-select>
-          <el-select v-model="filterPriority" placeholder="筛选优先级" clearable class="filter-select-priority">
-            <el-option label="全部" value="" />
-            <el-option label="紧急" value="urgent" />
-            <el-option label="高" value="high" />
-            <el-option label="中" value="medium" />
-            <el-option label="低" value="low" />
-          </el-select>
-          <el-button type="primary" @click="refreshAll" :loading="loading" class="btn-refresh">
-            <el-icon><Refresh /></el-icon>
-            刷新
-          </el-button>
         </div>
       </div>
     </div>
 
     <!-- 统计卡片 -->
     <div class="stats-row animate-fade-in-up delay-100">
-      <el-row :gutter="16">
-        <el-col :xs="12" :sm="6" :md="6" :lg="6">
-          <div class="stat-card stat-card-total" @click="filterByCategory('')">
-            <div class="stat-icon-wrapper stat-icon-wrapper-total">
-              <el-icon><Bell /></el-icon>
-            </div>
-            <div class="stat-content">
-              <div class="stat-value">{{ summary.total }}</div>
-              <div class="stat-label">待办总数</div>
-            </div>
+      <div class="stats-grid">
+        <div class="stat-card stat-card-total" @click="filterByCategory('')">
+          <div class="stat-icon-wrapper stat-icon-wrapper-total">
+            <el-icon><Bell /></el-icon>
           </div>
-        </el-col>
-        <el-col :xs="12" :sm="6" :md="6" :lg="6">
-          <div class="stat-card stat-card-approval" @click="filterByCategory('approval')">
-            <div class="stat-icon-wrapper stat-icon-wrapper-approval">
-              <el-icon><Stamp /></el-icon>
-            </div>
-            <div class="stat-content">
-              <div class="stat-value">{{ summary.approvals?.total || 0 }}</div>
-              <div class="stat-label">待我审批</div>
-            </div>
+          <div class="stat-content">
+            <div class="stat-value">{{ summary.total }}</div>
+            <div class="stat-label">待办总数</div>
           </div>
-        </el-col>
-        <el-col :xs="12" :sm="6" :md="6" :lg="6">
-          <div class="stat-card stat-card-bug" @click="filterByCategory('bug')">
-            <div class="stat-icon-wrapper stat-icon-wrapper-bug">
-              <el-icon><CircleClose /></el-icon>
-            </div>
-            <div class="stat-content">
-              <div class="stat-value">{{ summary.bugs?.total || 0 }}</div>
-              <div class="stat-label">待处理Bug</div>
-            </div>
+        </div>
+        <div class="stat-card stat-card-approval" @click="filterByCategory('approval')">
+          <div class="stat-icon-wrapper stat-icon-wrapper-approval">
+            <el-icon><Stamp /></el-icon>
           </div>
-        </el-col>
-        <el-col :xs="12" :sm="6" :md="6" :lg="6">
-          <div class="stat-card stat-card-review" @click="filterByCategory('review')">
-            <div class="stat-icon-wrapper stat-icon-wrapper-review">
-              <el-icon><Document /></el-icon>
-            </div>
-            <div class="stat-content">
-              <div class="stat-value">{{ summary.reviews?.total || 0 }}</div>
-              <div class="stat-label">待我评审</div>
-            </div>
+          <div class="stat-content">
+            <div class="stat-value">{{ summary.approvals?.total || 0 }}</div>
+            <div class="stat-label">待我审批</div>
           </div>
-        </el-col>
-      </el-row>
+        </div>
+        <div class="stat-card stat-card-bug" @click="filterByCategory('bug')">
+          <div class="stat-icon-wrapper stat-icon-wrapper-bug">
+            <el-icon><CircleClose /></el-icon>
+          </div>
+          <div class="stat-content">
+            <div class="stat-value">{{ summary.bugs?.total || 0 }}</div>
+            <div class="stat-label">待处理Bug</div>
+          </div>
+        </div>
+        <div class="stat-card stat-card-review" @click="filterByCategory('review')">
+          <div class="stat-icon-wrapper stat-icon-wrapper-review">
+            <el-icon><Document /></el-icon>
+          </div>
+          <div class="stat-content">
+            <div class="stat-value">{{ summary.reviews?.total || 0 }}</div>
+            <div class="stat-label">待我评审</div>
+          </div>
+        </div>
+        <div v-if="canViewWorkLogTodos" class="stat-card stat-card-view" @click="filterByCategory('to_view')">
+          <div class="stat-icon-wrapper stat-icon-wrapper-view">
+            <el-icon><View /></el-icon>
+          </div>
+          <div class="stat-content">
+            <div class="stat-value">{{ summary.to_view?.total || 0 }}</div>
+            <div class="stat-label">待我查看</div>
+          </div>
+        </div>
+      </div>
     </div>
 
     <!-- 全部待办事项 -->
@@ -189,6 +191,46 @@
             layout="total, sizes, prev, pager, next, jumper"
           />
         </div>
+      </el-card>
+    </div>
+
+    <!-- 待我查看：部门成员新增的工作日志 -->
+    <div v-if="canViewWorkLogTodos && toViewTodos.length > 0" class="content-section animate-fade-in-up delay-300">
+      <el-card class="glass-card" shadow="hover">
+        <template #header>
+          <div class="card-header">
+            <div class="card-title">
+              <el-icon><View /></el-icon>
+              <h3>待我查看</h3>
+              <span class="section-badge badge-approval">{{ toViewTodos.length }}</span>
+            </div>
+          </div>
+        </template>
+
+        <el-table :data="toViewTodos" stripe class="custom-table">
+          <el-table-column prop="title" label="日志标题" min-width="240">
+            <template #default="{ row }">
+              <el-button type="primary" link @click="viewDetail(row)" class="title-link">
+                {{ row.title }}
+              </el-button>
+            </template>
+          </el-table-column>
+          <el-table-column prop="creator_name" label="部门成员" width="120">
+            <template #default="{ row }">
+              {{ row.creator_name || '-' }}
+            </template>
+          </el-table-column>
+          <el-table-column prop="created_at" label="提交时间" width="170" align="center">
+            <template #default="{ row }">
+              {{ formatDateTime(row.created_at) }}
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="100" align="center" fixed="right">
+            <template #default="{ row }">
+              <el-button type="primary" size="small" @click="viewDetail(row)">查看</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
       </el-card>
     </div>
 
@@ -546,12 +588,20 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   ArrowLeft, Refresh, Bell, Stamp, List, Document, Warning,
-  WarningFilled, CircleClose, FolderOpened, Check, Close, Cpu, ChatLineRound, Link
+  WarningFilled, CircleClose, FolderOpened, Check, Close, Cpu, ChatLineRound, Link, View
 } from '@element-plus/icons-vue'
 import api, { apiService } from '@/services/api'
 import { parseUTCDate } from '@/utils/dateUtils'
+import { useUserStore } from '@/stores/user'
 
 const router = useRouter()
+const userStore = useUserStore()
+const currentUser = computed(() => userStore.currentUser)
+const canViewWorkLogTodos = computed(() => {
+  const user = currentUser.value
+  if (!user) return false
+  return !!(user.is_super_admin || user.is_admin) || user.role === 'department_manager'
+})
 
 const loading = ref(false)
 const allTodos = ref([])
@@ -567,7 +617,8 @@ const summary = ref({
   bugs: { total: 0 },
   reviews: { total: 0 },
   contracts: { total: 0 },
-  rd_kanban: { total: 0 }
+  rd_kanban: { total: 0 },
+  to_view: { total: 0 }
 })
 
 const searchKeyword = ref('')
@@ -617,6 +668,9 @@ const urgentCount = computed(() =>
   allTodos.value.filter(todo => todo.priority === 'urgent').length
 )
 
+const toViewTodos = computed(() => allTodos.value.filter(todo => todo.category === 'to_view'))
+const viewedNotifications = new Set()
+
 const fetchSummary = async () => {
   try {
     const data = await apiService.todos.getSummary()
@@ -626,7 +680,8 @@ const fetchSummary = async () => {
       bugs: { total: 0 },
       reviews: { total: 0 },
       contracts: { total: 0 },
-      rd_kanban: { total: 0 }
+      rd_kanban: { total: 0 },
+      to_view: { total: 0 }
     }
   } catch (error) {
     console.error('获取待办统计失败:', error)
@@ -739,12 +794,30 @@ const handleTodoAction = (row) => {
     if (row.link) {
       router.push(row.link)
     }
-  } else if (row.category === 'review') {
+  } else if (row.category === 'review' || row.category === 'to_view') {
     viewDetail(row)
   }
 }
 
-const viewDetail = (row) => {
+const markWorkLogViewed = async (row) => {
+  if (!row.notification_id || viewedNotifications.has(row.notification_id)) return
+  viewedNotifications.add(row.notification_id)
+  try {
+    await apiService.notifications.markAsRead(row.notification_id)
+    allTodos.value = allTodos.value.filter(todo => todo.notification_id !== row.notification_id)
+    if (summary.value.to_view) {
+      summary.value.to_view.total = Math.max(0, (summary.value.to_view.total || 0) - 1)
+      summary.value.total = Math.max(0, (summary.value.total || 0) - 1)
+    }
+  } catch (error) {
+    console.error('标记日志为已查看失败:', error)
+  }
+}
+
+const viewDetail = async (row) => {
+  if (row.type === 'work_log') {
+    await markWorkLogViewed(row)
+  }
   switch (row.type) {
     case 'leave':
     case 'overtime':
@@ -910,6 +983,7 @@ const getActionText = (row) => {
     case 'review':
       return '评审'
     case 'rd_kanban':
+    case 'to_view':
       return '查看'
     default:
       return '处理'
@@ -943,7 +1017,8 @@ const getCategoryTagType = (category) => {
     task: 'primary',
     review: 'success',
     contract: 'info',
-    rd_kanban: 'warning'
+    rd_kanban: 'warning',
+    to_view: 'primary'
   }
   return map[category] || 'info'
 }
@@ -962,7 +1037,8 @@ const getStatusTagType = (status) => {
     verified: 'success',
     reopened: 'danger',
     open: 'info',
-    closed: 'info'
+    closed: 'info',
+    unread: 'warning'
   }
   return map[status] || 'info'
 }
@@ -981,7 +1057,8 @@ const getStatusText = (status) => {
     verified: '已验证',
     reopened: '重新打开',
     open: '打开',
-    closed: '已关闭'
+    closed: '已关闭',
+    unread: '待查看'
   }
   return map[status] || status || '待处理'
 }
@@ -1266,9 +1343,14 @@ onMounted(() => {
 
 .header-title {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
-  margin-bottom: 10px;
+  margin-bottom: 0;
+}
+
+.title-text {
+  flex: 1;
+  min-width: 0;
 }
 
 .title-icon-wrapper {
@@ -1308,7 +1390,8 @@ onMounted(() => {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 8px;
+  margin-top: 10px;
 }
 
 .search-input {
@@ -1353,6 +1436,12 @@ onMounted(() => {
   padding: 0 4px;
 }
 
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+
 .stat-card {
   position: relative;
   background: rgba(255, 255, 255, 0.95);
@@ -1392,6 +1481,7 @@ onMounted(() => {
 .stat-card-approval::before { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
 .stat-card-bug::before { background: linear-gradient(90deg, #ef4444, #f87171); }
 .stat-card-review::before { background: linear-gradient(90deg, #10b981, #34d399); }
+.stat-card-view::before { background: linear-gradient(90deg, #6366f1, #818cf8); }
 
 .stat-icon-wrapper {
   width: 38px;
@@ -1432,6 +1522,12 @@ onMounted(() => {
   box-shadow: 0 4px 15px -3px rgba(16, 185, 129, 0.4);
 }
 
+.stat-icon-wrapper-view {
+  background: linear-gradient(135deg, #e0e7ff 0%, #c7d2fe 100%);
+  color: #4f46e5;
+  box-shadow: 0 4px 15px -3px rgba(99, 102, 241, 0.4);
+}
+
 .stat-content {
   flex: 1;
 }
@@ -1467,6 +1563,13 @@ onMounted(() => {
 .stat-card-review .stat-value {
   background: linear-gradient(135deg, #10b981 0%, #34d399 100%);
   -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.stat-card-view .stat-value {
+  background: linear-gradient(135deg, #6366f1 0%, #818cf8 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
   -webkit-text-fill-color: transparent;
 }
 
@@ -1771,7 +1874,7 @@ onMounted(() => {
 
   .header-title {
     gap: 14px;
-    margin-bottom: 16px;
+    margin-bottom: 0;
   }
 
   .title-icon-wrapper {
@@ -1811,7 +1914,7 @@ onMounted(() => {
   .stat-card {
     padding: 16px;
     gap: 12px;
-    margin-bottom: 12px;
+    margin-bottom: 0;
   }
 
   .stat-icon-wrapper {

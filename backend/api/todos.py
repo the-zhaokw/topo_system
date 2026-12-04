@@ -7,6 +7,7 @@ from flask_jwt_extended import jwt_required, get_jwt_identity
 from datetime import datetime
 import json
 import logging
+import re
 
 todos_bp = Blueprint('todos', __name__, url_prefix='/todos')
 logger = logging.getLogger(__name__)
@@ -19,7 +20,7 @@ def get_models():
         Contract, ContractApproval, ContractDelivery, ContractRisk, ContractPayment,
         ContractReview, ContractReviewStep,
         RequirementDocument, RequirementItem, RequirementReview, RequirementReviewStep,
-        TestCase, TestSuite, Notification
+        TestCase, TestSuite, Notification, WorkLog
     )
     from api.rd_kanban import _get_models as _init_rd_models
     _init_rd_models()
@@ -47,6 +48,7 @@ def get_models():
         'TestCase': TestCase,
         'TestSuite': TestSuite,
         'Notification': Notification,
+        'WorkLog': WorkLog,
         'RDKanbanItem': RDKanbanItem
     }
 
@@ -253,6 +255,47 @@ def _get_contract_review_todos(models, current_user_id, db_session):
     return result
 
 
+def _get_work_log_view_todos(models, current_user_id, db_session):
+    """部门经理待查看的日志：来自未读的 work_log 通知。"""
+    Notification = models['Notification']
+    WorkLog = models['WorkLog']
+    User = models['User']
+
+    notifications = db_session.query(Notification).filter(
+        Notification.user_id == current_user_id,
+        Notification.type == 'work_log',
+        Notification.is_read == False
+    ).order_by(Notification.created_at.desc()).all()
+
+    result = []
+    for notification in notifications:
+        matched = re.search(r'/work-logs/(\d+)', notification.link or '')
+        if not matched:
+            continue
+        log_id = int(matched.group(1))
+        work_log = db_session.get(WorkLog, log_id)
+        if not work_log:
+            continue
+        author = db_session.get(User, work_log.user_id)
+        author_name = author.username if author else '未知'
+        result.append({
+            'id': f'work_log_{notification.id}',
+            'notification_id': notification.id,
+            'work_log_id': work_log.id,
+            'category': 'to_view',
+            'type': 'work_log',
+            'type_name': '待查看日志',
+            'title': work_log.title or notification.title,
+            'applicant_name': author_name,
+            'creator_name': author_name,
+            'status': 'unread',
+            'priority': 'medium',
+            'created_at': notification.created_at.isoformat() if notification.created_at else None,
+            'link': f'/work-logs/{work_log.id}'
+        })
+    return result
+
+
 @todos_bp.route('/summary', methods=['GET'])
 @jwt_required()
 def get_todo_summary():
@@ -288,6 +331,10 @@ def get_todo_summary():
             },
             'rd_kanban': {
                 'in_progress': 0,
+                'total': 0
+            },
+            'to_view': {
+                'work_logs': 0,
                 'total': 0
             },
             'total': 0
@@ -394,12 +441,17 @@ def get_todo_summary():
         summary['rd_kanban']['in_progress'] = rd_kanban_count
         summary['rd_kanban']['total'] = rd_kanban_count
 
+        work_log_view_count = len(_get_work_log_view_todos(models, current_user_id, db.session))
+        summary['to_view']['work_logs'] = work_log_view_count
+        summary['to_view']['total'] = work_log_view_count
+
         summary['total'] = (
             summary['approvals']['total'] +
             summary['bugs']['total'] +
             summary['reviews']['total'] +
             summary['contracts']['total'] +
-            summary['rd_kanban']['total']
+            summary['rd_kanban']['total'] +
+            summary['to_view']['total']
         )
         
         return jsonify({
@@ -1050,6 +1102,9 @@ def get_all_todos():
                 'created_at': item.created_at.isoformat() if item.created_at else None,
                 'link': f'/projects/rd-management?project={item.project_id}'
             })
+
+        # 部门经理待查看的部门成员日志
+        all_todos.extend(_get_work_log_view_todos(models, current_user_id, db.session))
 
         priority_order = {'urgent': 0, 'high': 1, 'medium': 2, 'low': 3}
         all_todos.sort(key=lambda x: (

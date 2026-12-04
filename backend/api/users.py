@@ -1207,11 +1207,18 @@ def reset_user_password(user_id):
 
     try:
         import secrets
-        new_password = secrets.token_urlsafe(12)
+        data = request.get_json(silent=True) or {}
+        requested_password = data.get('password')
+        password_specified = isinstance(requested_password, str) and bool(requested_password)
+        # 管理员指定密码时按指定值重置；未指定才生成随机密码
+        if password_specified:
+            new_password = requested_password
+        else:
+            new_password = secrets.token_urlsafe(12)
         user.password_hash = generate_password_hash(new_password)
-        # 设置强制修改密码标记，用户下次登录后必须修改密码
+        # 随机密码才强制用户首次登录修改；管理员指定密码时直接放行
         try:
-            user.must_change_password = True
+            user.must_change_password = not password_specified
         except Exception:
             pass  # 兼容未迁移的数据库
         db.session.commit()
@@ -1242,7 +1249,8 @@ def reset_user_password(user_id):
                 email_sent = bool(send_email_notification(
                     user.email,
                     'TOPO系统 - 密码已重置',
-                    f'您的账号 {user.username} 密码已被管理员重置。\n新密码：{new_password}\n请在登录后立即修改密码。'
+                    f'您的账号 {user.username} 密码已被管理员重置。\n新密码：{new_password}' +
+                    ('' if password_specified else '\n请在登录后立即修改密码。')
                 ))
             except Exception as mail_err:
                 logger.warning(f'重置密码邮件发送失败: {mail_err}')

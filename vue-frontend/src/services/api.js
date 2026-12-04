@@ -352,6 +352,7 @@ export const apiService = {
     update: (id, logData) => api.put(`/work-logs/${id}`, logData),
     delete: (id) => api.delete(`/work-logs/${id}`),
     getMyLogs: (params = {}) => api.get('/work-logs/my', { params }),
+    getDepartmentLogs: (params = {}) => api.get('/work-logs/department', { params }),
     getStats: (params = {}) => api.get('/work-logs/stats', { params })
   },
 

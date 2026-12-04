@@ -556,9 +556,11 @@ const isAdmin = computed(() => {
   if (user.is_super_admin) return true
   return user.position === '管理员' || user.position?.includes('经理')
 })
-const isDepartmentManager = computed(() => {
+const canViewDepartmentLogs = computed(() => {
   const user = currentUser.value
   if (!user) return false
+  if (user.is_super_admin || user.is_admin) return true
+  if (user.role === 'department_manager') return true
   return user.position?.includes('经理') || user.position?.includes('主管')
 })
 
@@ -575,8 +577,8 @@ const navigationItems = computed(() => {
     { label: '活动记录', path: '/activities', icon: DataLine, iconClass: 'nav-icon-activity' },
     { label: '我的日志', path: '/work-logs', icon: Notebook, iconClass: 'nav-icon-log' }
   ]
-  if (isDepartmentManager.value) {
-    items.push({ label: '员工日志', path: '/work-logs?view=all', icon: Management, iconClass: 'nav-icon-team' })
+  if (canViewDepartmentLogs.value) {
+    items.push({ label: '部门日志', path: '/department-logs', icon: Management, iconClass: 'nav-icon-team' })
   }
   items.push(
     { label: '我的部门', path: '/my-department', icon: OfficeBuilding, iconClass: 'nav-icon-dept' },
@@ -781,7 +783,8 @@ const fetchTodoCount = async () => {
       (summary.bugs?.total || 0) +
       (summary.reviews?.total || 0) +
       (summary.contracts?.total || 0) +
-      (summary.rd_kanban?.total || 0)
+      (summary.rd_kanban?.total || 0) +
+      (summary.to_view?.total || 0)
   } catch (error) {
     console.error('获取待办数量失败:', error)
     todoCount.value = 0

@@ -7,6 +7,9 @@ from datetime import datetime
 from utils.time_utils import now_china
 from utils.api_response import clamp_pagination, error_response
 import json
+import logging
+
+logger = logging.getLogger(__name__)
 
 work_logs_bp = Blueprint('work_logs', __name__, url_prefix='/work-logs')
 
@@ -129,6 +132,87 @@ def get_work_logs():
         'per_page': per_page
     }), 200
 
+@work_logs_bp.route('/department', methods=['GET'])
+@jwt_required()
+def get_department_work_logs():
+    """按员工分组返回部门工作日志；超级管理员可查看全部员工。"""
+    User, Activity, WorkLog, db = get_models()
+
+    current_user_id = get_jwt_identity()
+    current_user = User.query.get(current_user_id)
+    if not current_user:
+        return jsonify({'error': '用户不存在'}), 404
+
+    is_super_admin = bool(getattr(current_user, 'is_super_admin', False) or getattr(current_user, 'is_admin', False))
+    is_department_manager = current_user.role == 'department_manager'
+    if not is_department_manager and hasattr(current_user, 'is_department_manager'):
+        try:
+            is_department_manager = bool(current_user.is_department_manager())
+        except Exception:
+            is_department_manager = False
+    if not is_department_manager and current_user.position:
+        is_department_manager = '经理' in current_user.position or '主管' in current_user.position
+
+    if not is_super_admin and not is_department_manager:
+        return jsonify({'error': '无权限查看部门日志'}), 403
+
+    if is_super_admin:
+        users = User.query.all()
+    else:
+        users = User.query.filter_by(department=current_user.department).all()
+
+    user_map = {user.id: user for user in users}
+    user_ids = list(user_map.keys())
+    if not user_ids:
+        return jsonify({'groups': [], 'total_users': 0, 'total_logs': 0}), 200
+
+    query = WorkLog.query.filter(WorkLog.user_id.in_(user_ids))
+    log_date = request.args.get('log_date')
+    work_type = request.args.get('work_type')
+    status = request.args.get('status')
+    keyword = (request.args.get('keyword') or '').strip()
+
+    if log_date:
+        query = query.filter(WorkLog.log_date >= datetime.fromisoformat(log_date))
+    if work_type:
+        query = query.filter(WorkLog.work_type == work_type)
+    if status:
+        query = query.filter(WorkLog.status == status)
+    if keyword:
+        matched_ids = [uid for uid, user in user_map.items() if keyword in (user.username or '')]
+        query = query.filter(WorkLog.user_id.in_(matched_ids or [-1]))
+
+    logs = query.order_by(WorkLog.log_date.desc(), WorkLog.created_at.desc()).all()
+
+    grouped = {}
+    for user_id, user in user_map.items():
+        grouped[user_id] = {
+            'user_id': user_id,
+            'user_name': user.username,
+            'department': user.department or '',
+            'position': user.position or '',
+            'total': 0,
+            'logs': []
+        }
+    for log in logs:
+        group = grouped.get(log.user_id)
+        if not group:
+            continue
+        log_dict = log.to_dict()
+        log_dict['log_source'] = 'work_log'
+        group['logs'].append(log_dict)
+        group['total'] += 1
+
+    groups = [group for group in grouped.values() if group['logs']]
+    groups.sort(key=lambda item: item['user_name'] or '')
+
+    return jsonify({
+        'groups': groups,
+        'total_users': len(groups),
+        'total_logs': sum(group['total'] for group in groups)
+    }), 200
+
+
 @work_logs_bp.route('/<int:log_id>', methods=['GET'])
 @jwt_required()
 def get_work_log(log_id):
@@ -188,6 +272,48 @@ def create_work_log():
         status=filtered_data.get('status', 'draft')
     )
     db.session.add(work_log)
+    db.session.flush()
+
+    # 员工新增日志后，同步给同部门经理和超级管理员“待我查看”
+    try:
+        from enhanced_app import Notification
+        creator = db.session.get(User, int(current_user_id))
+        if creator:
+            recipient_ids = []
+            all_users = User.query.all()
+            for member in all_users:
+                if member.id == int(current_user_id):
+                    continue
+
+                is_department_manager = False
+                if creator.department and member.department == creator.department:
+                    is_department_manager = member.role == 'department_manager'
+                    if not is_department_manager and hasattr(member, 'is_department_manager'):
+                        try:
+                            is_department_manager = bool(member.is_department_manager())
+                        except Exception:
+                            is_department_manager = False
+
+                is_super_admin = bool(getattr(member, 'is_super_admin', False)) or bool(getattr(member, 'is_admin', False))
+
+                if (is_department_manager or is_super_admin) and member.id not in recipient_ids:
+                    recipient_ids.append(member.id)
+
+            author_name = creator.username or '部门成员'
+            for recipient_id in recipient_ids:
+                # 直接写库，不调用 create_notification，避免触发邮件提醒
+                db.session.add(Notification(
+                    user_id=recipient_id,
+                    type='work_log',
+                    title='新增工作日志待查看',
+                    content=f'{author_name} 新增了工作日志：{work_log.title}',
+                    link=f'/work-logs/{work_log.id}',
+                    is_read=False,
+                    created_at=now_china()
+                ))
+    except Exception as e:
+        logger.warning(f'创建工作日志待查看通知失败: {str(e)}')
+
     db.session.commit()
 
     log_activity('create', f'创建工作日志：{work_log.title}', 'work_log', work_log.id, int(current_user_id))
