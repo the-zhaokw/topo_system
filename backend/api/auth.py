@@ -7,6 +7,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from datetime import datetime, timedelta
 from utils.time_utils import now_china
 import re
+import json
 import time
 import threading
 import logging
@@ -121,6 +122,40 @@ def get_create_audit_log():
     """延迟获取log函数"""
     from enhanced_app import create_audit_log
     return create_audit_log
+
+
+def _parse_position_permissions(position_info):
+    """安全解析职位权限，兼容 'all'、JSON 数组及历史脏数据。"""
+    if not position_info:
+        return []
+
+    raw = getattr(position_info, 'permissions', None)
+    if not raw:
+        return []
+    if isinstance(raw, (list, tuple, set)):
+        return list(raw)
+    if not isinstance(raw, str):
+        return []
+
+    value = raw.strip()
+    if not value:
+        return []
+    if value == 'all':
+        from models.permissions import get_all_permission_codes
+        return sorted(get_all_permission_codes())
+
+    try:
+        parsed = json.loads(value)
+    except (ValueError, TypeError):
+        return []
+
+    if isinstance(parsed, list):
+        return parsed
+    if isinstance(parsed, dict):
+        allowed = parsed.get('allowed') or parsed.get('permissions') or []
+        return allowed if isinstance(allowed, list) else []
+    return []
+
 
 # 用户注册
 @auth_bp.route('/register', methods=['POST'])
@@ -504,7 +539,7 @@ def get_current_user():
                     'last_login': user.last_login.isoformat() if user.last_login else None,
                     'accessible_modules': user.get_accessible_modules(),
                     'custom_permissions': user.get_custom_permissions(),
-                    'position_permissions': (lambda p: __import__('json').loads(p.permissions or '[]') if p else [])(position_info),
+                    'position_permissions': _parse_position_permissions(position_info),
                     'must_change_password': getattr(user, 'must_change_password', False) or False
                 }
             }

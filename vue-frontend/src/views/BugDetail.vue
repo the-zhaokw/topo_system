@@ -53,14 +53,6 @@
 
       <!-- 工作流建议面板 -->
       <el-card class="workflow-suggestion-card glass-card animate-fade-in-up delay-100" v-if="workflowSuggestions.length > 0">
-        <template #header>
-          <div class="card-header">
-            <span class="card-title">
-              <el-icon><InfoFilled /></el-icon>
-              工作流建议
-            </span>
-          </div>
-        </template>
         <div class="workflow-suggestions">
           <div 
             v-for="(suggestion, index) in workflowSuggestions" 
@@ -69,6 +61,10 @@
             :class="suggestion.type"
           >
             <div class="suggestion-header">
+              <span v-if="index === 0" class="workflow-inline-label">
+                <el-icon><InfoFilled /></el-icon>
+                工作流建议
+              </span>
               <el-tag :type="suggestion.type === 'recommended' ? 'success' : suggestion.type === 'warning' ? 'warning' : 'info'" size="small" effect="light">
                 {{ suggestion.type === 'recommended' ? '建议' : suggestion.type === 'warning' ? '注意' : '提示' }}
               </el-tag>
@@ -326,7 +322,7 @@
             </template>
             
             <div class="description-content">
-              <div v-if="bug.description" class="rich-text-content" v-html="bug.description"></div>
+              <RichTextContent v-if="bug.description" :html="bug.description" />
               <span v-else class="text-muted">无</span>
             </div>
           </el-card>
@@ -343,7 +339,7 @@
             </template>
             
             <div class="steps-content">
-              <div class="rich-text-content" v-html="bug.steps_to_reproduce"></div>
+              <RichTextContent :html="bug.steps_to_reproduce" />
             </div>
           </el-card>
           
@@ -361,7 +357,7 @@
                 </template>
                 
                 <div class="result-content">
-                  <div v-if="bug.expected_result" class="rich-text-content" v-html="bug.expected_result"></div>
+                  <RichTextContent v-if="bug.expected_result" :html="bug.expected_result" />
                   <span v-else class="text-muted">无</span>
                 </div>
               </el-card>
@@ -379,7 +375,7 @@
                 </template>
                 
                 <div class="result-content">
-                  <div v-if="bug.actual_result" class="rich-text-content" v-html="bug.actual_result"></div>
+                  <RichTextContent v-if="bug.actual_result" :html="bug.actual_result" />
                   <span v-else class="text-muted">无</span>
                 </div>
               </el-card>
@@ -588,6 +584,7 @@ import { systemTimeService } from '@/services/systemTimeService'
 import { apiService, api as axios } from '@/services/api'
 import { formatFrequency } from '@/utils/bugUtils'
 import { formatDate, parseUTCDate } from '@/utils/dateUtils'
+import RichTextContent from '@/components/common/RichTextContent.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -1677,12 +1674,12 @@ watch(bugId, (newId, oldId) => {
 /* 页面头部 - 玻璃拟态风格 */
 .page-header {
   position: relative;
-  margin-bottom: 24px;
-  padding: 28px 32px;
+  margin-bottom: 16px;
+  padding: 16px 24px;
   background: linear-gradient(135deg, #7dd3fc 0%, #38bdf8 100%);
-  border-radius: 20px;
+  border-radius: 16px;
   overflow: hidden;
-  box-shadow: 0 20px 40px -10px rgba(56, 189, 248, 0.4);
+  box-shadow: 0 14px 32px -14px rgba(56, 189, 248, 0.45);
 }
 
 .page-header::before {
@@ -1757,7 +1754,7 @@ watch(bugId, (newId, oldId) => {
 .header-left {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 12px;
   flex-wrap: wrap;
 }
 
@@ -1779,15 +1776,15 @@ watch(bugId, (newId, oldId) => {
 .title-section {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
 }
 
 .title-section h1 {
   margin: 0;
   color: white;
-  font-size: 24px;
+  font-size: 19px;
   font-weight: 700;
-  letter-spacing: -0.5px;
+  letter-spacing: -0.3px;
 }
 
 .status-section {
@@ -1797,10 +1794,10 @@ watch(bugId, (newId, oldId) => {
 }
 
 .status-tag {
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 600;
-  padding: 6px 14px;
-  border-radius: 20px;
+  padding: 3px 10px;
+  border-radius: 16px;
   border: none;
 }
 
@@ -1829,20 +1826,25 @@ watch(bugId, (newId, oldId) => {
 .status-duration {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   color: rgba(255, 255, 255, 0.9);
-  font-size: 13px;
+  font-size: 11px;
   background: rgba(255, 255, 255, 0.15);
-  padding: 4px 10px;
-  border-radius: 20px;
+  padding: 2px 8px;
+  border-radius: 16px;
   backdrop-filter: blur(10px);
 }
 
 .header-right {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
+}
+
+.header-right :deep(.el-button) {
+  font-size: 12px;
+  padding: 6px 12px;
 }
 
 /* 渐变按钮 */
@@ -1956,20 +1958,35 @@ watch(bugId, (newId, oldId) => {
 
 /* 工作流建议面板 */
 .workflow-suggestion-card {
-  margin-bottom: 20px;
+  margin-bottom: 14px;
+}
+
+.workflow-suggestion-card :deep(.el-card__body) {
+  padding: 12px 16px;
+}
+
+.workflow-inline-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 2px;
+  color: #0369a1;
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
 }
 
 .workflow-suggestions {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
 }
 
 .suggestion-item {
-  padding: 16px;
-  border-radius: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
   background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
-  border-left: 4px solid #0ea5e9;
+  border-left: 3px solid #0ea5e9;
   transition: all 0.3s;
 }
 
@@ -1996,26 +2013,26 @@ watch(bugId, (newId, oldId) => {
 .suggestion-header {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 8px;
+  gap: 8px;
+  margin-bottom: 4px;
 }
 
 .suggestion-title {
   font-weight: 600;
   color: #1e293b;
-  font-size: 15px;
+  font-size: 13px;
 }
 
 .suggestion-content {
   color: #475569;
-  font-size: 14px;
-  line-height: 1.6;
-  margin-bottom: 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  margin-bottom: 8px;
 }
 
 .suggestion-actions {
   display: flex;
-  gap: 10px;
+  gap: 8px;
 }
 
 /* 信息卡片 */

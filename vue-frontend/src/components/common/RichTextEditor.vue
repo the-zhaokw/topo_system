@@ -244,6 +244,24 @@
         <el-button type="primary" @click="insertImageConfirm">确定</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="showResizeDialog" title="调整图片大小" width="520px">
+      <el-form label-width="90px">
+        <el-form-item label="图片宽度">
+          <el-input-number v-model="resizeWidth" :min="50" :max="1600" :step="50" style="width: 180px" />
+          <span class="resize-tip">点击图片后可在这里调整显示宽度</span>
+        </el-form-item>
+        <el-form-item label="预览">
+          <div v-if="resizePreviewSrc" class="image-preview">
+            <img :src="resizePreviewSrc" :style="{ width: resizeWidth + 'px', maxWidth: '100%' }" />
+          </div>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="showResizeDialog = false">取消</el-button>
+        <el-button type="primary" @click="confirmResize">确定</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -277,6 +295,12 @@ const imageUploadRef = ref(null)
 const dialogImageUploadRef = ref(null)
 const showLinkDialog = ref(false)
 const showImageDialog = ref(false)
+const showResizeDialog = ref(false)
+const resizeWidth = ref(300)
+const resizePreviewSrc = ref('')
+const resizeTarget = ref(null)
+const suppressClick = ref(false)
+const boundHandles = new WeakSet()
 
 const fontFamily = ref('')
 const fontSize = ref('')
@@ -315,11 +339,76 @@ const imageForm = ref({
 watch(() => props.modelValue, (newVal) => {
   if (editorRef.value && editorRef.value.innerHTML !== newVal) {
     editorRef.value.innerHTML = newVal || ''
+    decorateEditorImages()
   }
 })
 
+const onResizeHandleDown = (e) => {
+  if (e.button !== 0) return
+  e.preventDefault()
+  e.stopPropagation()
+  const handle = e.currentTarget
+  const wrap = handle.parentElement
+  const img = wrap?.querySelector('img')
+  if (!img) return
+
+  const startX = e.clientX
+  const startWidth = img.getBoundingClientRect().width
+  const maxWidth = Math.max(200, editorRef.value?.clientWidth || 800)
+  wrap.classList.add('is-resizing')
+  document.body.style.userSelect = 'none'
+
+  const onMove = (event) => {
+    const width = Math.min(maxWidth, Math.max(80, startWidth + event.clientX - startX))
+    img.style.width = `${Math.round(width)}px`
+    img.style.height = 'auto'
+  }
+  const onUp = () => {
+    document.removeEventListener('mousemove', onMove)
+    document.removeEventListener('mouseup', onUp)
+    document.body.style.userSelect = ''
+    wrap.classList.remove('is-resizing')
+    suppressClick.value = true
+    setTimeout(() => { suppressClick.value = false }, 0)
+    handleAdvancedInput()
+    ElMessage.success('图片大小已调整')
+  }
+  document.addEventListener('mousemove', onMove)
+  document.addEventListener('mouseup', onUp)
+}
+
+const decorateEditorImages = () => {
+  editorRef.value?.querySelectorAll('img').forEach((img) => {
+    let wrap = img.parentElement
+    if (!wrap || !wrap.classList.contains('rte-img-wrap')) {
+      wrap = document.createElement('span')
+      wrap.className = 'rte-img-wrap'
+      wrap.contentEditable = 'false'
+      img.parentNode.insertBefore(wrap, img)
+      wrap.appendChild(img)
+    }
+    img.title = '拖拽右下角蓝色手柄调整大小，点击打开尺寸设置'
+    img.style.maxWidth = '100%'
+    img.style.display = 'block'
+
+    let handle = wrap.querySelector('.rte-resize-handle')
+    if (!handle) {
+      handle = document.createElement('span')
+      handle.className = 'rte-resize-handle'
+      handle.contentEditable = 'false'
+      handle.title = '拖拽调整图片大小'
+      wrap.appendChild(handle)
+    }
+    if (!boundHandles.has(handle)) {
+      handle.addEventListener('mousedown', onResizeHandleDown)
+      boundHandles.add(handle)
+    }
+  })
+}
+
 const handleAdvancedInput = () => {
   if (editorRef.value) {
+    decorateEditorImages()
     const html = editorRef.value.innerHTML
     emit('update:modelValue', html)
     emit('change', html)
@@ -334,6 +423,7 @@ const execCommand = (command, value = null) => {
   document.execCommand(command, false, value)
   editorRef.value?.focus()
   updateStates()
+  handleAdvancedInput()
 }
 
 const updateStates = () => {
@@ -432,75 +522,29 @@ const handleKeydown = (e) => {
 }
 
 const handleMouseUp = (e) => {
+  if (suppressClick.value) return
   if (e.target.tagName === 'IMG') {
-    showImageResizeDialog(e.target)
+    resizeTarget.value = e.target
+    resizeWidth.value = e.target.width || 300
+    resizePreviewSrc.value = e.target.src
+    showResizeDialog.value = true
   }
 }
 
-const showImageResizeDialog = (img) => {
-  const currentWidth = img.width
-  imageForm.value.url = img.src
-  imageForm.value.width = currentWidth
-  
-  ElMessageBox.confirm({
-    title: '调整图片大小',
-    message: `
-      <div style="display: flex; flex-direction: column; gap: 12px;">
-        <div>
-          <label style="display: block; margin-bottom: 8px;">图片宽度（px）：</label>
-          <el-input-number 
-            id="resize-width-input" 
-            value="${currentWidth}" 
-            :min="50" 
-            :max="1200" 
-            :step="50"
-            style="width: 100%;"
-          />
-        </div>
-        <div>
-          <img src="${img.src}" style="max-width: 100%; height: auto; border: 1px solid #dcdfe6; border-radius: 4px;" />
-        </div>
-      </div>
-    `,
-    dangerouslyUseHTMLString: true,
-    showCancelButton: true,
-    confirmButtonText: '确定',
-    cancelButtonText: '取消',
-    beforeClose: async (action, instance, done) => {
-      if (action === 'confirm') {
-        const widthInput = document.getElementById('resize-width-input')
-        if (widthInput) {
-          const newWidth = parseInt(widthInput.value)
-          if (newWidth && newWidth >= 50 && newWidth <= 1200) {
-            img.style.width = `${newWidth}px`
-            img.style.height = 'auto'
-            img.style.maxWidth = '100%'
-            handleAdvancedInput()
-            ElMessage.success('图片大小已调整')
-            done()
-          } else {
-            ElMessage.warning('请输入有效的宽度值（50-1200px）')
-          }
-        }
-      } else {
-        done()
-      }
-    }
-  }).catch(() => {
-    // 取消操作
-  })
-  
-  setTimeout(() => {
-    const widthInput = document.getElementById('resize-width-input')
-    if (widthInput) {
-      widthInput.focus()
-    }
-  }, 100)
+const confirmResize = () => {
+  if (!resizeTarget.value) return
+  resizeTarget.value.style.width = `${resizeWidth.value}px`
+  resizeTarget.value.style.height = 'auto'
+  resizeTarget.value.style.maxWidth = '100%'
+  handleAdvancedInput()
+  showResizeDialog.value = false
+  ElMessage.success('图片大小已调整')
 }
 
 onMounted(() => {
   if (editorRef.value) {
     editorRef.value.innerHTML = props.modelValue || ''
+    decorateEditorImages()
   }
 })
 </script>
@@ -557,11 +601,14 @@ onMounted(() => {
   height: auto;
   margin: 8px 0;
   cursor: pointer;
-  transition: opacity 0.2s;
+  transition: opacity 0.2s, outline-color 0.2s;
+  outline: 2px dashed transparent;
+  outline-offset: 2px;
 }
 
 .editor-content img:hover {
-  opacity: 0.8;
+  opacity: 0.9;
+  outline-color: rgba(64, 158, 255, 0.7);
 }
 
 .color-picker {
@@ -597,6 +644,12 @@ onMounted(() => {
   border-color: #409EFF;
 }
 
+.resize-tip {
+  margin-left: 10px;
+  color: #909399;
+  font-size: 12px;
+}
+
 .image-preview {
   padding: 12px;
   background: #f5f7fa;
@@ -623,5 +676,45 @@ onMounted(() => {
 
 :deep(.el-select) {
   --el-select-size: 28px;
+}
+</style>
+
+<style>
+.rte-img-wrap {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  margin: 8px 0;
+  line-height: 0;
+}
+
+.rte-img-wrap img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 4px;
+  outline: 2px dashed transparent;
+  outline-offset: 2px;
+  transition: outline-color 0.2s;
+}
+
+.rte-img-wrap:hover img,
+.rte-img-wrap.is-resizing img {
+  outline-color: rgba(64, 158, 255, 0.85);
+}
+
+.rte-resize-handle {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #409eff;
+  border: 2px solid #fff;
+  box-shadow: 0 1px 5px rgba(15, 23, 42, 0.3);
+  cursor: nwse-resize;
+  z-index: 2;
+  line-height: 1;
 }
 </style>

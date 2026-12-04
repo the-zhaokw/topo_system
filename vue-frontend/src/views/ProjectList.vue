@@ -38,7 +38,7 @@
     </div>
     
     <!-- 统计卡片区域 -->
-    <el-row :gutter="16" class="stats-row animate-fade-in-up">
+    <el-row :gutter="12" class="stats-row animate-fade-in-up">
       <el-col :xs="12" :sm="12" :md="6" :lg="6">
         <div class="stat-card stat-card-primary">
           <div class="stat-icon-wrapper stat-icon-wrapper-primary">
@@ -1739,8 +1739,8 @@ onMounted(() => {
 /* 页面头部样式 */
 .page-header {
   position: relative;
-  margin-bottom: 24px;
-  padding: 24px;
+  margin-bottom: 12px;
+  padding: 16px 20px;
   background: linear-gradient(135deg, var(--primary-500) 0%, var(--secondary-600) 100%);
   border-radius: var(--radius-lg);
   overflow: hidden;
@@ -1792,12 +1792,12 @@ onMounted(() => {
 .header-title {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
 }
 
 .title-icon-wrapper {
-  width: 56px;
-  height: 56px;
+  width: 48px;
+  height: 48px;
   background: rgba(255, 255, 255, 0.2);
   backdrop-filter: blur(10px);
   border-radius: var(--radius-md);
@@ -1807,26 +1807,26 @@ onMounted(() => {
 }
 
 .title-icon {
-  font-size: 28px;
+  font-size: 24px;
   color: white;
 }
 
 .title-text h1 {
   margin: 0;
   color: white;
-  font-size: 28px;
+  font-size: 24px;
   font-weight: 700;
 }
 
 .subtitle {
-  margin: 4px 0 0 0;
+  margin: 2px 0 0 0;
   color: rgba(255, 255, 255, 0.8);
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .header-actions {
   display: flex;
-  gap: 12px;
+  gap: 10px;
 }
 
 .btn-success-gradient {
@@ -1843,20 +1843,20 @@ onMounted(() => {
 
 /* 统计卡片区域 */
 .stats-row {
-  margin-bottom: 24px;
+  margin-bottom: 12px;
 }
 
 .stat-card {
   position: relative;
   background: var(--bg-elevated);
   border-radius: var(--radius-lg);
-  padding: 20px;
+  padding: 14px;
   box-shadow: var(--shadow-sm);
   transition: all var(--transition-normal);
   overflow: hidden;
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
 }
 
 .stat-card::before {
@@ -1921,13 +1921,13 @@ onMounted(() => {
 }
 
 .stat-icon-wrapper {
-  width: 48px;
-  height: 48px;
+  width: 42px;
+  height: 42px;
   border-radius: var(--radius-md);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 24px;
+  font-size: 20px;
   transition: all var(--transition-normal);
 }
 
@@ -1960,7 +1960,7 @@ onMounted(() => {
 }
 
 .stat-value {
-  font-size: 28px;
+  font-size: 24px;
   font-weight: 700;
   line-height: 1.2;
   background: var(--gradient-primary);
@@ -1981,12 +1981,20 @@ onMounted(() => {
   font-size: 13px;
   color: var(--text-secondary);
   font-weight: 500;
-  margin-top: 4px;
+  margin-top: 2px;
 }
 
 /* 状态说明卡片 */
 .status-legend-card {
-  margin-bottom: 24px;
+  margin-bottom: 12px;
+}
+
+.status-legend-card :deep(.el-card__header) {
+  padding: 10px 16px;
+}
+
+.status-legend-card :deep(.el-card__body) {
+  padding: 10px 16px;
 }
 
 .card-header {
@@ -2005,7 +2013,7 @@ onMounted(() => {
 
 .status-legend {
   display: flex;
-  gap: 24px;
+  gap: 16px;
   flex-wrap: wrap;
 }
 
@@ -2046,7 +2054,15 @@ onMounted(() => {
 
 /* 项目列表卡片 */
 .project-table-card {
-  margin-bottom: 24px;
+  margin-bottom: 12px;
+}
+
+.project-table-card :deep(.el-card__header) {
+  padding: 12px 16px;
+}
+
+.project-table-card :deep(.el-card__body) {
+  padding: 0 16px 12px;
 }
 
 .filter-controls {
@@ -2242,7 +2258,7 @@ onMounted(() => {
   }
   
   .stat-card {
-    padding: 16px;
+    padding: 12px;
   }
   
   .stat-value {

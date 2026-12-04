@@ -1174,10 +1174,10 @@ onMounted(() => {
 /* 页面头部 - 玻璃拟态风格 */
 .page-header {
   position: relative;
-  margin-bottom: 24px;
-  padding: 28px 32px;
+  margin-bottom: 14px;
+  padding: 16px 24px;
   background: linear-gradient(135deg, #7dd3fc 0%, #38bdf8 100%);
-  border-radius: 20px;
+  border-radius: 16px;
   overflow: hidden;
   box-shadow: 0 20px 40px -10px rgba(56, 189, 248, 0.4);
 }
@@ -1267,13 +1267,13 @@ onMounted(() => {
 .header-title {
   display: flex;
   align-items: center;
-  gap: 20px;
-  margin-bottom: 20px;
+  gap: 12px;
+  margin-bottom: 10px;
 }
 
 .title-icon-wrapper {
-  width: 64px;
-  height: 64px;
+  width: 48px;
+  height: 48px;
   background: rgba(255, 255, 255, 0.2);
   backdrop-filter: blur(10px);
   border-radius: 18px;
@@ -1285,22 +1285,22 @@ onMounted(() => {
 }
 
 .title-icon {
-  font-size: 32px;
+  font-size: 24px;
   color: white;
 }
 
 .title-text h1 {
-  margin: 0 0 6px 0;
+  margin: 0 0 3px 0;
   color: white;
-  font-size: 28px;
-  font-weight: 800;
-  letter-spacing: -0.5px;
+  font-size: 21px;
+  font-weight: 750;
+  letter-spacing: -0.3px;
 }
 
 .subtitle {
   margin: 0;
   color: rgba(255, 255, 255, 0.9);
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 400;
 }
 
@@ -1349,15 +1349,15 @@ onMounted(() => {
 
 /* 统计卡片区域 */
 .stats-row {
-  margin-bottom: 24px;
+  margin-bottom: 14px;
   padding: 0 4px;
 }
 
 .stat-card {
   position: relative;
   background: rgba(255, 255, 255, 0.95);
-  border-radius: 16px;
-  padding: 20px;
+  border-radius: 12px;
+  padding: 12px 14px;
   display: flex;
   align-items: center;
   gap: 14px;
@@ -1394,13 +1394,13 @@ onMounted(() => {
 .stat-card-review::before { background: linear-gradient(90deg, #10b981, #34d399); }
 
 .stat-icon-wrapper {
-  width: 48px;
-  height: 48px;
-  border-radius: 14px;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 24px;
+  font-size: 19px;
   transition: all 0.4s;
 }
 
@@ -1437,8 +1437,8 @@ onMounted(() => {
 }
 
 .stat-value {
-  font-size: 26px;
-  font-weight: 800;
+  font-size: 22px;
+  font-weight: 750;
   line-height: 1.2;
   background: linear-gradient(135deg, #1e293b 0%, #475569 100%);
   -webkit-background-clip: text;

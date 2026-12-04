@@ -1232,8 +1232,36 @@ onMounted(() => {
   margin-bottom: 24px;
 }
 
+/* 五个统计指标在宽屏下一行排布 */
+.stats-row :deep(.el-row) {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 16px;
+  margin: 0 !important;
+}
+
+.stats-row :deep(.el-col) {
+  width: 100% !important;
+  max-width: 100% !important;
+  flex: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
 .member-stat-col {
-  margin-top: 16px;
+  margin-top: 0;
+}
+
+@media (max-width: 1200px) {
+  .stats-row :deep(.el-row) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .stats-row :deep(.el-row) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .stat-card {

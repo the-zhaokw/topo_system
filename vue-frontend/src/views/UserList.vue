@@ -1638,8 +1638,8 @@ onMounted(() => {
 /* 页面头部样式 */
 .page-header {
   position: relative;
-  margin-bottom: 24px;
-  padding: 24px;
+  margin-bottom: 14px;
+  padding: 14px 20px;
   background: linear-gradient(135deg, var(--primary-500) 0%, var(--secondary-600) 100%);
   border-radius: var(--radius-lg);
   overflow: hidden;
@@ -1691,12 +1691,12 @@ onMounted(() => {
 .header-title {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 10px;
 }
 
 .title-icon-wrapper {
-  width: 56px;
-  height: 56px;
+  width: 44px;
+  height: 44px;
   background: rgba(255, 255, 255, 0.2);
   backdrop-filter: blur(10px);
   border-radius: var(--radius-md);
@@ -1706,27 +1706,32 @@ onMounted(() => {
 }
 
 .title-icon {
-  font-size: 28px;
+  font-size: 22px;
   color: white;
 }
 
 .title-text h1 {
   margin: 0;
   color: white;
-  font-size: 28px;
+  font-size: 21px;
   font-weight: 700;
 }
 
 .subtitle {
-  margin: 4px 0 0 0;
+  margin: 2px 0 0 0;
   color: rgba(255, 255, 255, 0.8);
-  font-size: 14px;
+  font-size: 12px;
 }
 
 .header-actions {
   display: flex;
-  gap: 12px;
+  gap: 8px;
   flex-wrap: wrap;
+}
+
+.header-actions :deep(.el-button) {
+  font-size: 12px;
+  padding: 6px 10px;
 }
 
 .btn-success-gradient {
@@ -1772,20 +1777,20 @@ onMounted(() => {
 
 /* 统计卡片 */
 .stats-row {
-  margin-bottom: 24px;
+  margin-bottom: 14px;
 }
 
 .stat-card {
   position: relative;
   background: var(--bg-elevated);
-  border-radius: var(--radius-lg);
-  padding: 20px;
+  border-radius: 12px;
+  padding: 12px 14px;
   box-shadow: var(--shadow-sm);
   transition: all var(--transition-normal);
   overflow: hidden;
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 10px;
 }
 
 .stat-card::before {
@@ -1830,13 +1835,13 @@ onMounted(() => {
 }
 
 .stat-icon-wrapper {
-  width: 48px;
-  height: 48px;
-  border-radius: var(--radius-md);
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 24px;
+  font-size: 19px;
   transition: all var(--transition-normal);
   background: rgba(255, 255, 255, 0.2);
   color: white;
@@ -1851,7 +1856,7 @@ onMounted(() => {
 }
 
 .stat-value {
-  font-size: 28px;
+  font-size: 22px;
   font-weight: 700;
   line-height: 1.2;
   color: white;
@@ -1894,17 +1899,29 @@ onMounted(() => {
 }
 
 /* 部门列表 */
+.department-card {
+  margin-bottom: 12px;
+}
+
+.department-card :deep(.el-card__header) {
+  padding: 10px 16px;
+}
+
+.department-card :deep(.el-card__body) {
+  padding: 10px 16px;
+}
+
 .department-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
 }
 
 .department-tag,
 .position-tag {
   cursor: pointer;
-  padding: 8px 16px;
-  font-size: 14px;
+  padding: 5px 10px;
+  font-size: 12px;
   transition: all var(--transition-normal);
   display: inline-flex;
   align-items: center;
@@ -1934,7 +1951,19 @@ onMounted(() => {
 
 /* 筛选卡片 */
 .filter-card {
-  margin-bottom: 24px;
+  margin-bottom: 14px;
+}
+
+.filter-card :deep(.el-card__header) {
+  padding: 10px 16px;
+}
+
+.filter-card :deep(.el-card__body) {
+  padding: 12px 16px;
+}
+
+.filter-card :deep(.el-form-item) {
+  margin-bottom: 0;
 }
 
 .filter-actions {

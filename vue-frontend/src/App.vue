@@ -262,11 +262,6 @@
           </el-menu-item>
         </el-sub-menu>
 
-        <el-menu-item v-if="currentUser && hasModule('module:settings')" index="/settings">
-          <el-icon><Setting /></el-icon>
-          <span>系统设置</span>
-        </el-menu-item>
-
         <el-menu-item v-if="currentUser && hasModule('module:activity')" index="/activities">
           <el-icon><Clock /></el-icon>
           <span>活动记录</span>
@@ -280,6 +275,11 @@
         <el-menu-item v-if="currentUser && hasModule('module:monitoring')" index="/monitoring">
           <el-icon><Monitor /></el-icon>
           <span>系统监控</span>
+        </el-menu-item>
+
+        <el-menu-item v-if="currentUser && hasModule('module:settings')" index="/settings">
+          <el-icon><Setting /></el-icon>
+          <span>系统设置</span>
         </el-menu-item>
         </el-menu>
       </el-aside>

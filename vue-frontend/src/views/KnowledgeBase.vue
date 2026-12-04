@@ -77,15 +77,7 @@
 
     <!-- 搜索栏 -->
     <div class="filter-section animate-fade-in-up delay-200">
-      <el-card class="filter-card glass-card" shadow="hover">
-        <template #header>
-          <div class="card-header">
-            <span class="card-title">
-              <el-icon><Search /></el-icon>
-              搜索筛选
-            </span>
-          </div>
-        </template>
+      <el-card class="filter-card glass-card" shadow="hover" aria-label="搜索筛选">
         <el-row :gutter="16" align="middle">
           <el-col :xs="24" :sm="8" :md="6">
             <el-input
@@ -850,8 +842,8 @@ watch(editVisible, (visible) => {
 /* 页面头部 - 玻璃拟态风格 */
 .page-header {
   position: relative;
-  margin-bottom: 24px;
-  padding: 28px 32px;
+  margin-bottom: 14px;
+  padding: 16px 24px;
   background: linear-gradient(135deg, #7dd3fc 0%, #38bdf8 100%);
   border-radius: 20px;
   overflow: hidden;
@@ -928,12 +920,12 @@ watch(editVisible, (visible) => {
 .header-title {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 12px;
 }
 
 .title-icon-wrapper {
-  width: 64px;
-  height: 64px;
+  width: 48px;
+  height: 48px;
   background: rgba(255, 255, 255, 0.2);
   backdrop-filter: blur(10px);
   border-radius: 18px;
@@ -946,8 +938,8 @@ watch(editVisible, (visible) => {
 
 /* SVG 图标样式 */
 .knowledge-svg-icon {
-  width: 44px;
-  height: 44px;
+  width: 32px;
+  height: 32px;
   filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.2));
 }
 
@@ -987,17 +979,17 @@ watch(editVisible, (visible) => {
 }
 
 .title-text h1 {
-  margin: 0 0 6px 0;
+  margin: 0 0 3px 0;
   color: white;
-  font-size: 28px;
-  font-weight: 800;
-  letter-spacing: -0.5px;
+  font-size: 21px;
+  font-weight: 750;
+  letter-spacing: -0.3px;
 }
 
 .subtitle {
   margin: 0;
   color: rgba(255, 255, 255, 0.9);
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 400;
 }
 
@@ -1008,14 +1000,14 @@ watch(editVisible, (visible) => {
 
 /* 统计卡片区域 */
 .stats-row {
-  margin-bottom: 24px;
+  margin-bottom: 14px;
 }
 
 .stat-card {
   position: relative;
   background: rgba(255, 255, 255, 0.95);
-  border-radius: 16px;
-  padding: 20px;
+  border-radius: 12px;
+  padding: 12px 14px;
   display: flex;
   align-items: center;
   gap: 14px;
@@ -1052,13 +1044,13 @@ watch(editVisible, (visible) => {
 .stat-card-today::before { background: linear-gradient(90deg, #ec4899, #f472b6); }
 
 .stat-icon-wrapper {
-  width: 48px;
-  height: 48px;
+  width: 38px;
+  height: 38px;
   border-radius: 14px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 24px;
+  font-size: 19px;
   transition: all 0.4s;
 }
 
@@ -1095,8 +1087,8 @@ watch(editVisible, (visible) => {
 }
 
 .stat-value {
-  font-size: 26px;
-  font-weight: 800;
+  font-size: 22px;
+  font-weight: 750;
   line-height: 1.2;
   background: linear-gradient(135deg, #1e293b 0%, #475569 100%);
   -webkit-background-clip: text;
@@ -1152,12 +1144,15 @@ watch(editVisible, (visible) => {
 
 /* 筛选区域 */
 .filter-section {
-  margin-bottom: 24px;
+  margin-bottom: 14px;
 }
 
-.filter-card :deep(.el-card__header) {
-  padding: 16px 20px;
-  border-bottom: 1px solid rgba(226, 232, 240, 0.6);
+.filter-card :deep(.el-card__body) {
+  padding: 10px 16px;
+}
+
+.filter-card :deep(.el-form-item) {
+  margin-bottom: 0;
 }
 
 .card-header {
