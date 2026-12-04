@@ -34,7 +34,7 @@
       <div class="article-layout animate-fade-in-up delay-100">
         <!-- 主内容区 -->
         <div class="main-content">
-          <el-card shadow="never" class="article-card glass-card">
+          <el-card shadow="never" class="article-card">
             <!-- 文章头部 -->
             <div class="article-header">
               <h1 class="article-title">{{ article.title }}</h1>
@@ -193,7 +193,7 @@
           </el-card>
 
           <!-- 评论区 -->
-          <el-card shadow="never" class="comments-card glass-card animate-fade-in-up delay-200">
+          <el-card shadow="never" class="comments-card animate-fade-in-up delay-200">
             <h3 class="section-title">
               <el-icon><ChatDotRound /></el-icon>
               评论 ({{ comments.length }})
@@ -761,12 +761,12 @@ onMounted(() => {
 /* 页面头部 - 玻璃拟态风格 */
 .page-header {
   position: relative;
-  margin-bottom: 24px;
-  padding: 28px 32px;
+  margin-bottom: 14px;
+  padding: 14px 24px;
   background: linear-gradient(135deg, #7dd3fc 0%, #38bdf8 100%);
-  border-radius: 20px;
+  border-radius: 16px;
   overflow: hidden;
-  box-shadow: 0 20px 40px -10px rgba(56, 189, 248, 0.4);
+  box-shadow: 0 12px 24px -12px rgba(56, 189, 248, 0.4);
 }
 
 .page-header::before {
@@ -839,15 +839,14 @@ onMounted(() => {
 .header-title {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 12px;
 }
 
 .title-icon-wrapper {
-  width: 64px;
-  height: 64px;
-  background: rgba(255, 255, 255, 0.2);
-  backdrop-filter: blur(10px);
-  border-radius: 18px;
+  width: 44px;
+  height: 44px;
+  background: rgba(255, 255, 255, 0.9);
+  border-radius: 12px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -856,32 +855,32 @@ onMounted(() => {
 }
 
 .title-icon {
-  font-size: 32px;
-  color: white;
+  font-size: 22px;
+  color: #38bdf8;
 }
 
 .title-text h1 {
-  margin: 0 0 6px 0;
+  margin: 0 0 3px 0;
   color: white;
-  font-size: 28px;
-  font-weight: 800;
-  letter-spacing: -0.5px;
+  font-size: 20px;
+  font-weight: 750;
+  letter-spacing: -0.3px;
 }
 
 .subtitle {
   margin: 0;
   color: rgba(255, 255, 255, 0.9);
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 400;
 }
 
 .back-btn {
-  background: rgba(255, 255, 255, 0.2);
-  backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  color: white;
-  border-radius: 12px;
-  padding: 12px 20px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  color: #0284c7;
+  border-radius: 10px;
+  padding: 6px 10px;
+  font-size: 12px;
   font-weight: 500;
   transition: all 0.3s;
 }
@@ -902,23 +901,24 @@ onMounted(() => {
   min-width: 0;
 }
 
-/* 玻璃拟态卡片 */
-.glass-card {
-  background: rgba(255, 255, 255, 0.85);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.5);
+/* 文章详情不使用玻璃拟态，统一纯白实底 */
+.article-card,
+.comments-card {
+  background: #fff;
+  border: 1px solid #e2e8f0;
   border-radius: 16px;
   box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -2px rgba(0, 0, 0, 0.05);
   transition: all 0.4s;
 }
 
-.glass-card:hover {
-  box-shadow: 0 20px 40px -10px rgba(0, 0, 0, 0.12), 0 10px 20px -5px rgba(0, 0, 0, 0.08);
-}
-
 .article-card {
   margin-bottom: 20px;
+  color: #1e293b;
+}
+
+.article-card :deep(.el-card__body),
+.comments-card :deep(.el-card__body) {
+  background: #fff;
 }
 
 .article-card :deep(.el-card__body) {
@@ -1025,7 +1025,12 @@ onMounted(() => {
 .article-content {
   line-height: 1.8;
   font-size: 16px;
-  color: #334155;
+  color: #1e293b;
+}
+
+.article-content :deep(.md-preview) {
+  background: #fff;
+  color: #1e293b;
 }
 
 .article-content :deep(h1),
@@ -1537,45 +1542,44 @@ onMounted(() => {
 /* 加载状态 */
 .loading-container {
   padding: 40px;
-  background: rgba(255, 255, 255, 0.85);
-  backdrop-filter: blur(20px);
+  background: #fff;
   border-radius: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.5);
+  border: 1px solid #e2e8f0;
 }
 
 /* 响应式 */
 @media screen and (max-width: 768px) {
   .page-header {
-    padding: 20px;
-    margin-bottom: 20px;
-    border-radius: 16px;
-  }
-
-  .header-title {
-    gap: 14px;
-  }
-
-  .title-icon-wrapper {
-    width: 48px;
-    height: 48px;
+    padding: 14px 16px;
+    margin-bottom: 14px;
     border-radius: 14px;
   }
 
+  .header-title {
+    gap: 10px;
+  }
+
+  .title-icon-wrapper {
+    width: 40px;
+    height: 40px;
+    border-radius: 11px;
+  }
+
   .title-icon {
-    font-size: 24px;
+    font-size: 20px;
   }
 
   .title-text h1 {
-    font-size: 22px;
+    font-size: 18px;
   }
 
   .subtitle {
-    font-size: 13px;
+    font-size: 12px;
   }
 
   .back-btn {
-    padding: 8px 14px;
-    font-size: 13px;
+    padding: 6px 10px;
+    font-size: 12px;
   }
 
   .article-card :deep(.el-card__body),
@@ -1631,17 +1635,17 @@ onMounted(() => {
 
 @media screen and (max-width: 480px) {
   .page-header {
-    padding: 16px;
+    padding: 14px 12px;
   }
 
   .header-content {
     flex-direction: column;
-    gap: 16px;
+    gap: 12px;
     align-items: flex-start;
   }
 
   .title-text h1 {
-    font-size: 20px;
+    font-size: 18px;
   }
 
   .article-title {
