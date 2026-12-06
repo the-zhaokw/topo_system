@@ -372,7 +372,7 @@ const avatarUrl = computed(() => {
     return profileForm.avatar
   }
   // 拼接完整的API基础URL
-  const baseURL = import.meta.env.VITE_API_BASE_URL || ''
+  const baseURL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/api\/?$/, '')
   return `${baseURL}${profileForm.avatar}`
 })
 

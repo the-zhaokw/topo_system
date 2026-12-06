@@ -332,7 +332,8 @@ const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
 
-const API_BASE_URL = import.meta.env.DEV ? '' : 'http://172.18.36.249:5000'
+// 同源请求：下方路径已带 /api 前缀，开发走 Vite 代理、生产由 Flask 同端口托管，避免跨域
+const API_BASE_URL = ''
 
 // 状态
 const loading = ref(true)

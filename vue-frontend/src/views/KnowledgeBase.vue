@@ -422,7 +422,8 @@ import LiquidGlassCard from '@/components/common/LiquidGlassCard.vue'
 import { parseUTCDate } from '@/utils/dateUtils'
 
 // API 基础 URL：路径已带 /api 前缀，dev 模式留空走 Vite 代理，生产环境补全后端地址
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || ''
+// 接口路径本身已包含 /api，这里只保留后端 origin
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/api\/?$/, '')
 
 const router = useRouter()
 const route = useRoute()

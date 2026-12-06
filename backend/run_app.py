@@ -7,6 +7,9 @@ import sqlite3
 import os
 import logging
 
+# 默认 API-only：前端由 Vite(3333) 提供；需要 5000 同时托管前端时设 SERVE_FRONTEND=1
+os.environ.setdefault('SERVE_FRONTEND', '0')
+
 logging.getLogger('werkzeug').setLevel(logging.ERROR)
 
 from enhanced_app import app, db, init_db, register_api_blueprints, init_extensions

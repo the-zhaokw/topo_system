@@ -1,6 +1,29 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { resolve } from 'path'
+import http from 'node:http'
+
+// Node 19+ 的 http.globalAgent 默认开启 keep-alive，而 Flask 开发服务器（Werkzeug）
+// 响应用的是 Connection: close。代理复用这种已被上游关闭的连接时会解析出错
+// （Parse Error: Data after `Connection: close`），Vite 4 的代理错误处理再往已
+// end 的响应里写数据，在 Node 22+ 会抛 ERR_STREAM_WRITE_AFTER_END 直接把 dev server 打挂。
+// 这里显式关闭 keep-alive，每个请求新建连接。
+const noKeepAliveAgent = new http.Agent({ keepAlive: false })
+
+// 代理出错时安全收尾，避免二次写响应导致进程崩溃
+function handleProxyError(err, req, res) {
+  console.error('[dev-proxy] error at', req?.url, '-', err?.message || err)
+  try {
+    if (res && typeof res.writeHead === 'function' && !res.headersSent && !res.writableEnded) {
+      res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' })
+      res.end('后端服务不可用（http://localhost:5000 未响应）')
+    } else if (res && typeof res.end === 'function' && !res.writableEnded) {
+      res.end()
+    }
+  } catch (e) {
+    // 忽略：响应可能已被 Vite 内部错误处理关闭
+  }
+}
 
 export default defineConfig({
   plugins: [vue()],
@@ -18,31 +41,32 @@ export default defineConfig({
       '/api': {
         target: 'http://localhost:5000',
         changeOrigin: true,
+        agent: noKeepAliveAgent,
         timeout: 30000,
         proxyTimeout: 30000,
-        configure: (proxy, options) => {
-          proxy.on('error', (err, req, res) => {
-            console.log('proxy error', err);
-          });
-          proxy.on('proxyReq', (proxyReq, req, res) => {
-            console.log('Sending Request to the Target:', req.method, req.url);
-          });
-          proxy.on('proxyRes', (proxyRes, req, res) => {
-            console.log('Received Response from the Target:', proxyRes.statusCode, req.url);
-          });
+        configure: (proxy) => {
+          proxy.on('error', handleProxyError);
         }
       },
       '/auth': {
         target: 'http://localhost:5000',
         changeOrigin: true,
+        agent: noKeepAliveAgent,
         timeout: 30000,
-        proxyTimeout: 30000
+        proxyTimeout: 30000,
+        configure: (proxy) => {
+          proxy.on('error', handleProxyError);
+        }
       },
       '/uploads': {
         target: 'http://localhost:5000',
         changeOrigin: true,
+        agent: noKeepAliveAgent,
         timeout: 60000,
-        proxyTimeout: 60000
+        proxyTimeout: 60000,
+        configure: (proxy) => {
+          proxy.on('error', handleProxyError);
+        }
       }
     }
   },
@@ -57,20 +81,32 @@ export default defineConfig({
       '/api': {
         target: 'http://localhost:5000',
         changeOrigin: true,
+        agent: noKeepAliveAgent,
         timeout: 30000,
-        proxyTimeout: 30000
+        proxyTimeout: 30000,
+        configure: (proxy) => {
+          proxy.on('error', handleProxyError);
+        }
       },
       '/auth': {
         target: 'http://localhost:5000',
         changeOrigin: true,
+        agent: noKeepAliveAgent,
         timeout: 30000,
-        proxyTimeout: 30000
+        proxyTimeout: 30000,
+        configure: (proxy) => {
+          proxy.on('error', handleProxyError);
+        }
       },
       '/uploads': {
         target: 'http://localhost:5000',
         changeOrigin: true,
+        agent: noKeepAliveAgent,
         timeout: 60000,
-        proxyTimeout: 60000
+        proxyTimeout: 60000,
+        configure: (proxy) => {
+          proxy.on('error', handleProxyError);
+        }
       }
     }
   },

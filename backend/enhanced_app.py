@@ -121,28 +121,32 @@ FRONTEND_DIST = os.path.abspath(os.path.join(
     os.path.dirname(os.path.abspath(__file__)), '..', 'vue-frontend', 'dist'
 ))
 
+# 默认开启单端口模式；设置 SERVE_FRONTEND=0 可关闭，仅保留 API
+SERVE_FRONTEND = os.environ.get('SERVE_FRONTEND', '1').lower() not in ('0', 'false', 'no')
 
-@app.route('/', defaults={'path': ''})
-@app.route('/<path:path>')
-def serve_frontend(path):
-    from flask import send_from_directory
-    if not os.path.isdir(FRONTEND_DIST):
-        return jsonify({
-            'error': '前端未构建，请先在 vue-frontend 目录执行 npm run build'
-        }), 404
-    if path.startswith(('api/', 'uploads/')) or path in ('api', 'uploads'):
-        return jsonify({'error': 'Not Found'}), 404
-    target = os.path.join(FRONTEND_DIST, path)
-    if path and os.path.isfile(target):
-        return send_from_directory(FRONTEND_DIST, path)
-    return send_from_directory(FRONTEND_DIST, 'index.html')
+if SERVE_FRONTEND:
+    @app.route('/', defaults={'path': ''})
+    @app.route('/<path:path>')
+    def serve_frontend(path):
+        from flask import send_from_directory
+        if not os.path.isdir(FRONTEND_DIST):
+            return jsonify({
+                'error': '前端未构建，请先在 vue-frontend 目录执行 npm run build'
+            }), 404
+        if path.startswith(('api/', 'uploads/')) or path in ('api', 'uploads'):
+            return jsonify({'error': 'Not Found'}), 404
+        target = os.path.join(FRONTEND_DIST, path)
+        if path and os.path.isfile(target):
+            return send_from_directory(FRONTEND_DIST, path)
+        return send_from_directory(FRONTEND_DIST, 'index.html')
 
 # 注意：db 和 jwt 已从 config.extensions 导入，init_extensions 函数也从该模块导入
 
-# CORS 来源白名单：默认仅本地开发前端；生产通过 CORS_ORIGINS 环境变量显式配置
+# CORS 来源白名单：默认本地开发前端 + 单端口托管本身（5000）；生产通过 CORS_ORIGINS 环境变量显式配置
 ALLOWED_ORIGINS = [o.strip() for o in os.environ.get(
     'CORS_ORIGINS',
-    'http://localhost:3333,http://localhost:5173,http://127.0.0.1:3333,http://127.0.0.1:5173'
+    'http://localhost:3333,http://localhost:5173,http://127.0.0.1:3333,http://127.0.0.1:5173,'
+    'http://localhost:5000,http://127.0.0.1:5000'
 ).split(',') if o.strip()]
 # init_extensions() 会再次调用 cors.init_app()，必须让它读到同一份白名单
 app.config['CORS_ORIGINS'] = ALLOWED_ORIGINS
@@ -193,7 +197,15 @@ def after_request(response):
         payload = response.get_json(silent=True)
         if isinstance(payload, dict) and 'success' not in payload:
             status_code = response.status_code
-            headers = dict(response.headers)
+            # 复制原响应头时必须丢掉长度/传输相关头：wrapped 后的 JSON 长度已变，
+            # 沿用旧的 Content-Length 会让响应体长度与实际不符。Node 的 http 解析器
+            # 会因此报 "Parse Error: Data after `Connection: close`"（Vite 代理、
+            # 前端 fetch 都会失败，严重时直接打挂 dev server）。
+            headers = {
+                key: value
+                for key, value in response.headers.items()
+                if key.lower() not in ('content-length', 'transfer-encoding', 'connection')
+            }
             if status_code < 400:
                 wrapped = {
                     'success': True,

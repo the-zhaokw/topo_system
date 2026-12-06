@@ -165,7 +165,8 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'change', 'refresh'])
 
 // API 基础 URL：路径已带 /api 前缀，dev 模式留空走 Vite 代理
-const API_BASE_URL = import.meta.env.DEV ? '' : 'http://172.18.36.249:5000'
+// 同源请求：下方路径已带 /api 前缀，开发走 Vite 代理、生产由 Flask 同端口托管，避免跨域
+const API_BASE_URL = ''
 
 // 通用 API 请求函数
 const apiRequest = async (url, options = {}) => {
