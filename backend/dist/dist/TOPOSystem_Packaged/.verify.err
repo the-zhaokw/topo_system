@@ -1,0 +1,13 @@
+WARNING:werkzeug:Werkzeug appears to be used in a production deployment. Consider switching to a production web server instead.
+INFO:werkzeug:[31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on http://127.0.0.1:60716
+INFO:werkzeug:[33mPress CTRL+C to quit[0m
+127.0.0.1 - - [06/Dec/2026 16:16:23] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:16:23] "GET /js/index-ab8eec81.js HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:16:23] "GET /js/element-plus-5686a695.js HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:16:23] "GET /js/vue-vendor-c1caadd3.js HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:16:23] "GET /assets/index-1f4fddb6.css HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:16:23] "GET /js/utils-b8d9cbf2.js HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:16:23] "GET /manifest.webmanifest HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:16:23] "GET /avatar-placeholder.png HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:16:23] "GET /avatar-placeholder.png HTTP/1.1" 304 -

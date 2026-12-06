@@ -71,7 +71,7 @@ def start_backend(port):
             init_db()
 
         socketio = init_socketio(app)
-        socketio.run(app, debug=False, host='127.0.0.1', port=port, use_reloader=False)
+        socketio.run(app, debug=False, host='127.0.0.1', port=port, use_reloader=False, allow_unsafe_werkzeug=True)
     except Exception as e:
         print(f"[错误] 后端启动失败: {e}")
         import traceback

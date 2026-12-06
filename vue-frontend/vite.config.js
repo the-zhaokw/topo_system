@@ -12,7 +12,8 @@ export default defineConfig({
   server: {
     port: 3333,
     host: '0.0.0.0',
-    strictPort: true,
+    // 端口被占用时自动顺延，避免开发服务器直接退出（表现为“闪退”）
+    strictPort: false,
     proxy: {
       '/api': {
         target: 'http://localhost:5000',
@@ -49,7 +50,7 @@ export default defineConfig({
   preview: {
     port: 3333,
     host: '0.0.0.0',
-    strictPort: true,
+    strictPort: false,
     // 允许通过内网穿透域名访问
     allowedHosts: true,
     proxy: {

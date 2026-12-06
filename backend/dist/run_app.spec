@@ -48,6 +48,8 @@ a = Analysis(
         'eventlet',
         'zoneinfo',
         'tzdata',
+        'simple_websocket',
+        'engineio.async_drivers.threading',
     ],
     hookspath=[],
     hooksconfig={},

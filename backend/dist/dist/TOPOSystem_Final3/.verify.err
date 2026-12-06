@@ -1,0 +1,20 @@
+Traceback (most recent call last):
+  File "start_packaged.py", line 74, in start_backend
+  File "flask_socketio\__init__.py", line 664, in run
+RuntimeError: The Werkzeug web server is not designed to run in production. Pass allow_unsafe_werkzeug=True to the run() method to disable this error.
+Exception in thread Thread-1 (start_backend):
+Traceback (most recent call last):
+  File "threading.py", line 1073, in _bootstrap_inner
+  File "threading.py", line 1010, in run
+  File "start_packaged.py", line 74, in start_backend
+  File "flask_socketio\__init__.py", line 664, in run
+RuntimeError: The Werkzeug web server is not designed to run in production. Pass allow_unsafe_werkzeug=True to the run() method to disable this error.
+127.0.0.1 - - [06/Dec/2026 16:14:54] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:14:54] "GET /js/index-ab8eec81.js HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:14:54] "GET /js/element-plus-5686a695.js HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:14:54] "GET /js/vue-vendor-c1caadd3.js HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:14:54] "GET /assets/index-1f4fddb6.css HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:14:54] "GET /js/utils-b8d9cbf2.js HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:14:54] "GET /manifest.webmanifest HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:14:54] "GET /avatar-placeholder.png HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:14:54] "GET /avatar-placeholder.png HTTP/1.1" 304 -

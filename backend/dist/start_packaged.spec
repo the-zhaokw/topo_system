@@ -78,6 +78,8 @@ a = Analysis(
         'config.config',
         'config.extensions',
         'utils',
+        'simple_websocket',
+        'engineio.async_drivers.threading',
     ],
     hookspath=[],
     hooksconfig={},
@@ -124,5 +126,5 @@ coll = COLLECT(
     strip=False,
     upx=False,
     upx_exclude=[],
-    name='TOPOSystem_Final2',
+    name='TOPOSystem_Final4',
 )

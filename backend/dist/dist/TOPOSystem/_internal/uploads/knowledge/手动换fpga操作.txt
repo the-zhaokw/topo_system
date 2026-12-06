@@ -1,0 +1,103 @@
+实现这个fpga升级功能放在HA倒换RFCS检查 后面
+
+ssh 连接登录
+200.1.0.133 
+账户
+a
+密码Qw909090
+
+再登录root
+su root
+账户密码As909090
+
+ cd /appdisk/nepkg
+ cat active
+ 保存active里的信息比如：T87H_v2.3_b23_20260918
+ rm active
+ 再执行reboot
+ 等2分钟系统重启起来
+ 
+ ssh 连接登录
+200.1.0.133 
+账户
+a
+密码Qw909090
+
+再登录root
+su root
+账户密码As909090
+
+
+提示上传fpga文件比如：cxt7076v0005.bin
+上传路径到
+/appdisk/nepkg/
+检查上传是否成功
+
+
+上传完成
+提示需要需要操作的fpga槽位 1-16
+然后
+luacmd.lua 
+进入lua操作
+升级fpga命令
+hil._ext_logic_prog_xilinx(需要操作的fpga槽位,'/appdisk/nepkg/上传的fpga文件')
+ 
+ 等待升级完成的打印出来，提示对应操作的板子已经完成升级
+ 
+ 然后
+ 
+  cd /appdisk/nepkg
+  执行
+  echo -n >active 之前保存的active里的信息比如：T87H_v2.3_b23_20260918
+  
+  cat active 检查激活是否完成
+  
+  
+  激活完成 
+  然后
+cd /appdisk/nepkg/保存active里的信息:比如T87H_v2.3_b23_20260918/xta/fpga/
+删除fpga里和上传的fpga文件开头一样的文件比如cxt7076
+rm cxt7076v0007.bin 
+然后删除md5 文件的一些数据
+
+比如root@ls1046a:/appdisk/nepkg/保存active里的信息:比如T87H_v2.3_b23_20260918/xta# cat xta.md5 
+
+328a4cda8cf97db029181134cdd9c308  ./xta/fpga/cxt7076v0007.bin
+删除这行
+然后
+root@ls1046a:/appdisk/nepkg/保存active里的信息:比如T87H_v2.3_b23_20260918#  cat all.md5 
+删除328a4cda8cf97db029181134cdd9c308  ./xta/fpga/cxt7076v0007.bin
+删除7094609dfb6d3948749c5f9e7362e5b9  ./xta/xta.md5
+这两行
+
+
+
+  
+  执行reboot
+  
+  等待5分钟系统起来
+  ssh 连接登录
+200.1.0.133 
+账户
+a
+密码Qw909090
+
+再登录root
+su root
+账户密码As909090
+然后
+luacmd.lua 
+进入lua操作
+hil._dsublogic(需要操作的fpga槽位,0x3)
+读出版本信息
+hil._dsublogic(需要操作的fpga槽位,0x7)
+读出版本信息年时间
+hil._dsublogic(需要操作的fpga槽位,0x8)
+读出版本信息月日时间
+hil._dsublogic(需要操作的fpga槽位,0x9)
+读出版本信息时分时间
+
+
+把读出的信息返回上报
+
+全程的操作设备的信息在前端显示，让用户知道执行到哪步了

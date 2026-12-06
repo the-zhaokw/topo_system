@@ -1,0 +1,32 @@
+Traceback (most recent call last):
+  File "start_packaged.py", line 73, in start_backend
+  File "D:\topo_system\backend\dist\dist\TOPOSystem_Final2\_internal\websocket_notifications.py", line 20, in init_socketio
+    socketio = SocketIO(app, cors_allowed_origins="*", async_mode='threading')
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "flask_socketio\__init__.py", line 201, in __init__
+  File "flask_socketio\__init__.py", line 257, in init_app
+  File "socketio\base_server.py", line 34, in __init__
+  File "engineio\base_server.py", line 94, in __init__
+ValueError: Invalid async_mode specified
+Exception in thread Thread-1 (start_backend):
+Traceback (most recent call last):
+  File "threading.py", line 1073, in _bootstrap_inner
+  File "threading.py", line 1010, in run
+  File "start_packaged.py", line 73, in start_backend
+  File "D:\topo_system\backend\dist\dist\TOPOSystem_Final2\_internal\websocket_notifications.py", line 20, in init_socketio
+    socketio = SocketIO(app, cors_allowed_origins="*", async_mode='threading')
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "flask_socketio\__init__.py", line 201, in __init__
+  File "flask_socketio\__init__.py", line 257, in init_app
+  File "socketio\base_server.py", line 34, in __init__
+  File "engineio\base_server.py", line 94, in __init__
+ValueError: Invalid async_mode specified
+127.0.0.1 - - [06/Dec/2026 16:13:24] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:13:24] "GET /js/index-ab8eec81.js HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:13:24] "GET /js/element-plus-5686a695.js HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:13:24] "GET /js/vue-vendor-c1caadd3.js HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:13:24] "GET /js/utils-b8d9cbf2.js HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:13:24] "GET /assets/index-1f4fddb6.css HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:13:25] "GET /manifest.webmanifest HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:13:25] "GET /avatar-placeholder.png HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:13:25] "GET /avatar-placeholder.png HTTP/1.1" 304 -

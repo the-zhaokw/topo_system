@@ -395,7 +395,7 @@ if __name__ == '__main__':
         print("WebSocket 服务已启动")
         print(" * Running on http://127.0.0.1:5000")
         print(" * Running on http://172.18.36.249:5000")
-        socketio.run(app, debug=False, host='0.0.0.0', port=5000, use_reloader=False)
+        socketio.run(app, debug=False, host='0.0.0.0', port=5000, use_reloader=False, allow_unsafe_werkzeug=True)
     except ImportError as e:
         print(f"WebSocket 模块未安装 ({e})，使用标准 Flask 服务器")
         print(" * Running on http://127.0.0.1:5000")

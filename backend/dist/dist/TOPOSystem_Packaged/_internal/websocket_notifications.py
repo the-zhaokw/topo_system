@@ -17,7 +17,11 @@ socketio = None
 def init_socketio(app):
     """初始化 SocketIO"""
     global socketio
-    socketio = SocketIO(app, cors_allowed_origins="*", async_mode='threading')
+    try:
+        socketio = SocketIO(app, cors_allowed_origins="*", async_mode='threading')
+    except ValueError:
+        logger.warning('threading async mode unavailable, falling back to default async mode')
+        socketio = SocketIO(app, cors_allowed_origins="*")
     
     @socketio.on('connect')
     def handle_connect():
