@@ -963,26 +963,33 @@ def update_project(project_id):
                     continue
             
             if valid_member_ids:
-                # 删除现有成员（除了项目经理）
-                existing_members = db.session.query(ProjectMember).filter_by(project_id=project_id).all()
-                for member in existing_members:
-                    # 保留项目经理记录
-                    if member.user_id != project.manager_id:
+                # 去重，避免同一用户重复插入触发唯一约束
+                desired_member_ids = set(valid_member_ids) - {project.manager_id}
+                existing_members = {
+                    member.user_id: member
+                    for member in db.session.query(ProjectMember).filter_by(project_id=project_id).all()
+                    if member.user_id != project.manager_id
+                }
+
+                # 只删除被移除的成员，只新增新增成员，避免“先删后插”同键冲突
+                for user_id_int, member in existing_members.items():
+                    if user_id_int not in desired_member_ids:
                         db.session.delete(member)
-                
-                # 添加新成员
-                for user_id_int in valid_member_ids:
-                    # 避免重复添加项目经理
-                    if user_id_int != project.manager_id:
-                        new_member = ProjectMember(
-                            project_id=project_id,
-                            user_id=user_id_int,
-                            role='member',
-                            join_date=now_china()
-                        )
-                        db.session.add(new_member)
-                
-                db.session.commit()
+
+                for user_id_int in desired_member_ids - set(existing_members):
+                    db.session.add(ProjectMember(
+                        project_id=project_id,
+                        user_id=user_id_int,
+                        role='member',
+                        join_date=now_china()
+                    ))
+
+                try:
+                    db.session.commit()
+                except Exception as member_error:
+                    db.session.rollback()
+                    logger.error(f"更新项目成员失败: {member_error}")
+                    return jsonify({'error': '更新项目成员失败', 'code': 'MEMBER_UPDATE_FAILED'}), 500
         
         # 记录项目更新成功的详细日志
         new_project_data = {
@@ -1052,12 +1059,12 @@ def update_project(project_id):
     except Exception as e:
         db.session.rollback()
         log_manager.log_error(
-            error_type='update_project_failed',
             message=f'更新项目失败: {str(e)}',
-            user_id=current_user_id,
-            details={'project_id': project_id, 'project_name': project.name}
+            exception=e,
+            request_info={'project_id': project_id, 'project_name': project.name},
+            user_info={'user_id': current_user_id}
         )
-        return jsonify({'error': f'更新项目失败: {str(e)}'}), 500
+        return jsonify({'error': '更新项目失败', 'code': 'PROJECT_UPDATE_FAILED'}), 500
     
 # 获取项目成员列表
 @projects_bp.route('/<int:project_id>/members', methods=['GET'])
