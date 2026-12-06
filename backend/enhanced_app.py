@@ -115,6 +115,28 @@ def serve_upload(filename):
     from flask import send_from_directory
     return send_from_directory(app.config['UPLOAD_FOLDER'], filename)
 
+
+# 可选单端口模式：后端直接托管 vue-frontend/dist，避免额外 Vite 进程
+FRONTEND_DIST = os.path.abspath(os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), '..', 'vue-frontend', 'dist'
+))
+
+
+@app.route('/', defaults={'path': ''})
+@app.route('/<path:path>')
+def serve_frontend(path):
+    from flask import send_from_directory
+    if not os.path.isdir(FRONTEND_DIST):
+        return jsonify({
+            'error': '前端未构建，请先在 vue-frontend 目录执行 npm run build'
+        }), 404
+    if path.startswith(('api/', 'uploads/')) or path in ('api', 'uploads'):
+        return jsonify({'error': 'Not Found'}), 404
+    target = os.path.join(FRONTEND_DIST, path)
+    if path and os.path.isfile(target):
+        return send_from_directory(FRONTEND_DIST, path)
+    return send_from_directory(FRONTEND_DIST, 'index.html')
+
 # 注意：db 和 jwt 已从 config.extensions 导入，init_extensions 函数也从该模块导入
 
 # CORS 来源白名单：默认仅本地开发前端；生产通过 CORS_ORIGINS 环境变量显式配置

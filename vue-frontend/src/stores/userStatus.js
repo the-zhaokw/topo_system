@@ -7,6 +7,7 @@ export const useUserStatusStore = defineStore('userStatus', () => {
   // 状态
   const status = ref(localStorage.getItem('userStatus') || 'online')
   const syncing = ref(false)
+  const activityPending = ref(false)
   const heartbeatInterval = ref(null)
   const lastActivity = ref(Date.now())
 
@@ -52,16 +53,18 @@ export const useUserStatusStore = defineStore('userStatus', () => {
   // 更新用户活动（心跳）
   const updateActivity = async () => {
     const userStore = useUserStore()
-    if (!userStore.currentUser?.id) return
+    if (!userStore.currentUser?.id || activityPending.value) return
 
     // 如果用户设置的状态是离线，不更新活动
     if (status.value === 'offline') return
 
+    activityPending.value = true
     try {
       await apiService.users.updateActivity(userStore.currentUser.id)
-      lastActivity.value = Date.now()
     } catch (error) {
       console.error('更新用户活动失败:', error)
+    } finally {
+      activityPending.value = false
     }
   }
 
@@ -115,10 +118,10 @@ export const useUserStatusStore = defineStore('userStatus', () => {
   // 用户活动时更新（鼠标移动、键盘输入等）
   const onUserActivity = () => {
     const now = Date.now()
-    // 每30秒最多更新一次
-    if (now - lastActivity.value > 30 * 1000) {
-      updateActivity()
-    }
+    // 每30秒最多触发一次；无论请求成功与否都记录时间，防止失败风暴
+    if (now - lastActivity.value < 30 * 1000) return
+    lastActivity.value = now
+    updateActivity()
   }
 
   return {

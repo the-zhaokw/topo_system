@@ -32,7 +32,7 @@ class WebSocketService {
 
     // 构建 WebSocket URL
     const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const wsHost = import.meta.env.VITE_WS_HOST || 'localhost:5000'
+    const wsHost = import.meta.env.VITE_WS_HOST || window.location.host || 'localhost:5000'
     const wsUrl = `${wsProtocol}//${wsHost}/socket.io/?EIO=4&transport=websocket`
 
     try {

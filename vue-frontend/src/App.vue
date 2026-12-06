@@ -433,6 +433,7 @@ const userStatusStore = useUserStatusStore()
 // 初始化状态
 const isInitializing = ref(true)
 const isRouteReady = ref(false)
+const handleUserActivity = () => userStatusStore.onUserActivity()
 
 // 监听用户状态变化，确保完全加载后再显示页面
 onMounted(async () => {
@@ -466,9 +467,9 @@ onMounted(async () => {
     }
     
     // 添加用户活动监听
-    window.addEventListener('mousemove', userStatusStore.onUserActivity)
-    window.addEventListener('keydown', userStatusStore.onUserActivity)
-    window.addEventListener('click', userStatusStore.onUserActivity)
+    window.addEventListener('mousemove', handleUserActivity, { passive: true })
+    window.addEventListener('keydown', handleUserActivity, { passive: true })
+    window.addEventListener('click', handleUserActivity, { passive: true })
   }
   isInitializing.value = false
 
@@ -768,6 +769,10 @@ onUnmounted(() => {
     clearInterval(notificationInterval)
     notificationInterval = null
   }
+  window.removeEventListener('mousemove', handleUserActivity)
+  window.removeEventListener('keydown', handleUserActivity)
+  window.removeEventListener('click', handleUserActivity)
+  userStatusStore.stopHeartbeat()
 })
 </script>
 

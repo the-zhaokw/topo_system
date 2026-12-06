@@ -81,10 +81,23 @@ export default defineConfig({
     rollupOptions: {
       output: {
         // 将大型依赖分包
-        manualChunks: {
-          'element-plus': ['element-plus'],
-          'vue-vendor': ['vue', 'vue-router', 'pinia'],
-          'utils': ['axios', 'dayjs']
+        // 注意：必须用函数形式，并把 vue 及其内部包（@vue/*）放进同一个
+        // 分包。若写成 { 'vue-vendor': ['vue', ...] } 这种对象形式，rollup
+        // 会把 element-plus 与 vue 共享的 @vue/* 模块划到 element-plus
+        // 分包，两个分包互相 import 形成循环依赖，生产构建运行时抛出
+        // "Cannot access 'xx' before initialization"（TDZ 错误）。
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return
+          const p = id.replace(/\\/g, '/')
+          if (p.includes('/node_modules/element-plus/') || p.includes('/node_modules/@element-plus/')) {
+            return 'element-plus'
+          }
+          if (/\/node_modules\/(@vue|vue|vue-router|pinia|vue-demi)\//.test(p)) {
+            return 'vue-vendor'
+          }
+          if (/\/node_modules\/(axios|dayjs)\//.test(p)) {
+            return 'utils'
+          }
         },
         // 静态资源命名
         chunkFileNames: 'js/[name]-[hash].js',

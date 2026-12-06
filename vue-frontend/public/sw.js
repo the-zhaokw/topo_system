@@ -1,7 +1,7 @@
 // TOPO 系统 Service Worker
 // 简单的离线缓存策略
 
-const CACHE_VERSION = 'topo-v1'
+const CACHE_VERSION = 'topo-v2'
 const STATIC_CACHE = `${CACHE_VERSION}-static`
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`
 
@@ -10,7 +10,9 @@ const PRECACHE_URLS = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
-  '/avatar-placeholder.png'
+  '/avatar-placeholder.png',
+  '/icon-192.png',
+  '/icon-512.png'
 ]
 
 self.addEventListener('install', (event) => {
