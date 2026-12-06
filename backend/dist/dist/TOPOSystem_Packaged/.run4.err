@@ -1,0 +1,22 @@
+Traceback (most recent call last):
+  File "start_packaged.py", line 56, in start_backend
+  File "D:\topo_system\backend\dist\dist\TOPOSystem_Packaged\_internal\enhanced_app.py", line 12, in <module>
+    import requests
+ModuleNotFoundError: No module named 'requests'
+Exception in thread Thread-1 (start_backend):
+Traceback (most recent call last):
+  File "threading.py", line 1073, in _bootstrap_inner
+  File "threading.py", line 1010, in run
+  File "start_packaged.py", line 56, in start_backend
+  File "D:\topo_system\backend\dist\dist\TOPOSystem_Packaged\_internal\enhanced_app.py", line 12, in <module>
+    import requests
+ModuleNotFoundError: No module named 'requests'
+127.0.0.1 - - [06/Dec/2026 16:08:32] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:08:32] "GET /js/index-ab8eec81.js HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:08:32] "GET /js/element-plus-5686a695.js HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:08:33] "GET /js/vue-vendor-c1caadd3.js HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:08:33] "GET /js/utils-b8d9cbf2.js HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:08:33] "GET /assets/index-1f4fddb6.css HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:08:33] "GET /manifest.webmanifest HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:08:33] "GET /avatar-placeholder.png HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:08:33] "GET /avatar-placeholder.png HTTP/1.1" 304 -

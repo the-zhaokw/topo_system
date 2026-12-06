@@ -47,9 +47,16 @@ function clearAuthAndRedirect() {
   localStorage.removeItem('token')
   localStorage.removeItem('refresh_token')
   localStorage.removeItem('user')
-  if (window.location.pathname !== '/login') {
+  try {
+    const userStore = useUserStore()
+    userStore.token = ''
+    userStore.currentUser = null
+  } catch (e) {
+    // Pinia 尚未初始化时忽略，localStorage 已清理
+  }
+  if (!window.location.hash.startsWith('#/login')) {
     ElMessage.error('登录已过期，请重新登录')
-    window.location.href = '/login'
+    window.location.hash = '#/login'
   }
 }
 
@@ -139,19 +146,17 @@ api.interceptors.response.use(
     }
 
     if (status === 401) {
-      const isAuthError = errorData?.code === 'AUTHENTICATION_ERROR';
-      
-      if (isAuthError) {
-        // 认证错误不显示消息，由组件处理
-      } else {
+      // 登录/注册接口的凭据错误由对应组件展示，其他接口的 401 一律清理登录态
+      const isCredentialRequest = /\/auth\/(login|register)/.test(originalRequest?.url || '')
+      if (!isCredentialRequest) {
         clearAuthAndRedirect()
       }
     } else if (error.response?.status === 403) {
       // 后端强制改密拦截：跳转到个人资料页修改密码，避免页面报一堆 403 却不跳转
       if (errorData?.code === 'MUST_CHANGE_PASSWORD') {
-        if (window.location.pathname !== '/profile') {
+        if (!window.location.hash.startsWith('#/profile')) {
           ElMessage.warning('请先修改初始密码后再访问系统')
-          window.location.href = '/profile'
+          window.location.hash = '#/profile'
         }
         return Promise.reject(error)
       }

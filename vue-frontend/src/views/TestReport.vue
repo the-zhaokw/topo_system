@@ -11,7 +11,7 @@
       <div class="header-actions">
         <el-button type="primary" @click="handleExport('pdf')">
           <el-icon><Download /></el-icon>
-          导出PDF
+          打印 / 存为PDF
         </el-button>
         <el-button type="success" @click="handleExport('excel')">
           <el-icon><Download /></el-icon>
@@ -352,11 +352,29 @@ const handleBack = () => {
 const handleExport = async (format) => {
   try {
     if (format === 'pdf') {
-      ElMessage.info('PDF导出功能开发中')
-    } else {
-      ElMessage.info('Excel导出功能开发中')
+      window.print()
+      return
     }
+    if (!executionId.value) {
+      ElMessage.warning('报告尚未加载完成')
+      return
+    }
+    const response = await apiService.tests.exportExecutionReport(executionId.value)
+    const blob = new Blob([response.data], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    })
+    const url = window.URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    const timestamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')
+    link.setAttribute('download', `test_execution_report_${executionId.value}_${timestamp}.xlsx`)
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    window.URL.revokeObjectURL(url)
+    ElMessage.success('Excel 报告已导出')
   } catch (error) {
+    console.error('导出测试报告失败:', error)
     ElMessage.error('导出失败')
   }
 }

@@ -12,18 +12,71 @@ db = SQLAlchemy()
 jwt = JWTManager()
 cors = CORS()
 
-# 已撤销 token 的 jti 集合（进程内）。生产多进程部署时应改为 Redis/DB 持久化。
-_REVOKED_JTIS = set()
+# 已撤销 token 的 jti：持久化到本地文件，避免重启/多进程后登出失效
+import json
+import os
+import time
+import threading
+
+_REVOKED_LOCK = threading.Lock()
+_REVOKED_FILE = os.path.abspath(os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    'instance', 'revoked_tokens.json'
+))
 
 
-def revoke_token(jti):
-    """将 token 标记为已撤销，使其后续请求立即失效。"""
-    if jti:
-        _REVOKED_JTIS.add(str(jti))
+def _load_revoked_tokens():
+    try:
+        with open(_REVOKED_FILE, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            return data
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def _save_revoked_tokens(data):
+    os.makedirs(os.path.dirname(_REVOKED_FILE), exist_ok=True)
+    with open(_REVOKED_FILE, 'w', encoding='utf-8') as f:
+        json.dump(data, f)
+    try:
+        os.chmod(_REVOKED_FILE, 0o600)
+    except OSError:
+        pass
+
+
+def revoke_token(jti, expires_at=None):
+    """将 token 标记为已撤销；expires_at 为 Unix 时间戳。"""
+    if not jti:
+        return
+    try:
+        expiry = float(expires_at) if expires_at else time.time() + 7 * 24 * 3600
+    except (TypeError, ValueError):
+        expiry = time.time() + 7 * 24 * 3600
+    with _REVOKED_LOCK:
+        data = _load_revoked_tokens()
+        data[str(jti)] = expiry
+        _save_revoked_tokens(data)
 
 
 def is_token_revoked(jti):
-    return str(jti) in _REVOKED_JTIS
+    jti = str(jti)
+    with _REVOKED_LOCK:
+        data = _load_revoked_tokens()
+        expiry = data.get(jti)
+        if expiry is None:
+            return False
+        try:
+            if float(expiry) < time.time():
+                data.pop(jti, None)
+                _save_revoked_tokens(data)
+                return False
+        except (TypeError, ValueError):
+            data.pop(jti, None)
+            _save_revoked_tokens(data)
+            return False
+        return True
 
 
 def init_extensions(app):
@@ -80,30 +133,32 @@ def init_extensions(app):
             'code': 'TOKEN_EXPIRED'
         }), 401
 
-    # 初始化CORS
+    # 初始化CORS：未配置白名单时默认拒绝跨域，禁止通配符回显
     cors.init_app(app, resources={
         r"/api/*": {
-            "origins": app.config.get('CORS_ORIGINS', ["*"]),
+            "origins": app.config.get('CORS_ORIGINS', []),
             "methods": app.config.get('CORS_METHODS', ["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"]),
             "allow_headers": app.config.get('CORS_ALLOW_HEADERS', ["Content-Type", "Authorization"]),
             "supports_credentials": False,
             "max_age": app.config.get('CORS_MAX_AGE', 86400),
-            "send_wildcard": True,
+            "send_wildcard": False,
             "automatic_options": True
         },
         r"/auth/*": {
-            "origins": app.config.get('CORS_ORIGINS', ["*"]),
+            "origins": app.config.get('CORS_ORIGINS', []),
             "methods": ["GET", "POST", "OPTIONS"],
             "allow_headers": app.config.get('CORS_ALLOW_HEADERS', ["Content-Type", "Authorization"]),
             "supports_credentials": False,
-            "max_age": app.config.get('CORS_MAX_AGE', 86400)
+            "max_age": app.config.get('CORS_MAX_AGE', 86400),
+            "send_wildcard": False
         },
         r"/uploads/*": {
-            "origins": app.config.get('CORS_ORIGINS', ["*"]),
+            "origins": app.config.get('CORS_ORIGINS', []),
             "methods": ["GET", "POST", "OPTIONS"],
             "allow_headers": app.config.get('CORS_ALLOW_HEADERS', ["Content-Type", "Authorization"]),
             "supports_credentials": False,
-            "max_age": app.config.get('CORS_MAX_AGE', 86400)
+            "max_age": app.config.get('CORS_MAX_AGE', 86400),
+            "send_wildcard": False
         }
     })
 

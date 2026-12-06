@@ -1701,6 +1701,7 @@ def export_execution_report(execution_id):
     try:
         from openpyxl import Workbook
         from openpyxl.styles import Font, Alignment, PatternFill
+        from openpyxl.utils import get_column_letter
         from io import BytesIO
         
         db, _, _, _, TestExecution, TestResult, _, _, _, _, _, _ = get_db_and_models()
@@ -1774,17 +1775,16 @@ def export_execution_report(execution_id):
             ws.cell(row=row, column=7, value=result.defect.title if result.defect else '')
             ws.cell(row=row, column=8, value=result.notes or '')
         
-        for col in ws.columns:
+        for column_index, col in enumerate(ws.columns, 1):
             max_length = 0
-            column = col[0].column_letter
             for cell in col:
                 try:
                     if len(str(cell.value)) > max_length:
                         max_length = len(str(cell.value))
-                except:
+                except Exception:
                     pass
             adjusted_width = (max_length + 2) * 1.2
-            ws.column_dimensions[column].width = min(adjusted_width, 50)
+            ws.column_dimensions[get_column_letter(column_index)].width = min(adjusted_width, 50)
         
         output = BytesIO()
         wb.save(output)

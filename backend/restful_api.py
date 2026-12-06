@@ -7,6 +7,9 @@ from flask import Blueprint, request, jsonify, current_app
 from werkzeug.security import generate_password_hash, check_password_hash
 from datetime import datetime
 import json
+import os
+import re
+import uuid
 from functools import wraps
 from flask_jwt_extended import jwt_required, get_jwt_identity, create_access_token, create_refresh_token
 import logging
@@ -62,6 +65,62 @@ def serve_uploads(filepath):
     app = get_app()
     upload_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'uploads')
     return send_from_directory(upload_dir, filepath)
+
+
+@api_bp.route('/common/upload', methods=['POST'])
+@jwt_required()
+def common_upload():
+    """通用附件上传，供 AttachmentList 等组件使用。"""
+    from enhanced_app import db, Attachment
+
+    if 'file' not in request.files:
+        return jsonify({'error': '没有上传文件'}), 400
+    file = request.files['file']
+    if not file or not file.filename:
+        return jsonify({'error': '文件名为空'}), 400
+
+    filename = re.sub(r'[\\/:*?"<>|\x00-\x1f]', '_', os.path.basename(str(file.filename))).strip(' .') or 'unnamed'
+    ext = filename.rsplit('.', 1)[-1].lower() if '.' in filename else ''
+    allowed = {'jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'txt', 'zip', 'rar', '7z',
+               'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'}
+    if ext not in allowed:
+        return jsonify({'error': '不支持的文件类型'}), 400
+
+    entity_type = (request.form.get('entity_type') or 'general')[:50]
+    try:
+        entity_id = int(request.form.get('entity_id') or 0)
+    except (TypeError, ValueError):
+        return jsonify({'error': 'entity_id 必须为数字'}), 400
+
+    upload_dir = os.path.join(
+        current_app.config.get('UPLOAD_FOLDER', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'uploads')),
+        'common'
+    )
+    os.makedirs(upload_dir, exist_ok=True)
+    unique_name = f"{uuid.uuid4().hex}_{filename}"
+    file_path = os.path.join(upload_dir, unique_name)
+    file.save(file_path)
+
+    file_size = os.path.getsize(file_path)
+    if file_size > 10 * 1024 * 1024:
+        os.remove(file_path)
+        return jsonify({'error': '文件大小不能超过10MB'}), 400
+
+    user_id = int(get_jwt_identity())
+    attachment = Attachment(
+        filename=filename,
+        file_path=f"/uploads/common/{unique_name}",
+        file_size=file_size,
+        mime_type=file.mimetype or '',
+        uploaded_by=user_id,
+        created_by=user_id,
+        attachable_type=entity_type,
+        attachable_id=entity_id
+    )
+    db.session.add(attachment)
+    db.session.commit()
+
+    return jsonify({'message': '上传成功', 'data': attachment.to_dict()}), 201
 
 @api_bp.route('/roles', methods=['GET'])
 @jwt_required()

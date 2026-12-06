@@ -247,6 +247,12 @@
             <el-alert type="info" :closable="false" style="margin-bottom: 16px;">
               共 {{ caseForm.steps.length }} 个步骤
             </el-alert>
+            <input
+              ref="stepFileInput"
+              type="file"
+              style="display: none"
+              @change="handleStepFileChange"
+            />
 
             <el-table :data="caseForm.steps" border style="width: 100%;" row-key="index">
               <el-table-column prop="step_number" label="步骤" width="60" align="center">
@@ -264,11 +270,14 @@
                   <el-input v-model="row.expected_result" type="textarea" :rows="3" placeholder="请输入预期结果" />
                 </template>
               </el-table-column>
-              <el-table-column label="附件" width="80" align="center">
+              <el-table-column label="附件" width="90" align="center">
                 <template #default="{ row, $index }">
                   <el-button size="small" @click="handleUploadStepAttachment($index)">
                     <el-icon><Upload /></el-icon>
                   </el-button>
+                  <div v-if="row.attachments?.length" class="step-attachment-count">
+                    {{ row.attachments.length }} 个
+                  </div>
                 </template>
               </el-table-column>
               <el-table-column label="操作" width="140" align="center">
@@ -495,6 +504,8 @@ const showCreateDialog = ref(false)
 const editingCase = ref(null)
 const saving = ref(false)
 const caseFormRef = ref(null)
+const stepFileInput = ref(null)
+const stepAttachmentIndex = ref(null)
 const showImportDialog = ref(false)
 const importFileList = ref([])
 const importLoading = ref(false)
@@ -806,7 +817,36 @@ const applyStepTemplate = (template) => {
 }
 
 const handleUploadStepAttachment = (index) => {
-  ElMessage.info('附件上传功能开发中')
+  stepAttachmentIndex.value = index
+  stepFileInput.value?.click()
+}
+
+const handleStepFileChange = async (event) => {
+  const file = event.target.files?.[0]
+  const index = stepAttachmentIndex.value
+  event.target.value = ''
+  if (!file || index === null || index === undefined) return
+
+  if (file.size > 10 * 1024 * 1024) {
+    ElMessage.error('文件大小不能超过10MB')
+    return
+  }
+
+  try {
+    const formData = new FormData()
+    formData.append('file', file)
+    formData.append('entity_type', 'test_case_step')
+    formData.append('entity_id', String(editingCase.value?.id || 0))
+    const attachment = await apiService.common.uploadFile(formData)
+    const step = caseForm.steps[index]
+    if (step) {
+      step.attachments = [...(step.attachments || []), attachment]
+    }
+    ElMessage.success('附件上传成功')
+  } catch (error) {
+    console.error('步骤附件上传失败:', error)
+    ElMessage.error('附件上传失败')
+  }
 }
 
 const handleSaveCase = async () => {
@@ -1315,6 +1355,12 @@ onMounted(async () => {
   font-size: 12px;
   color: #909399;
   line-height: 1.5;
+  margin-top: 4px;
+}
+
+.step-attachment-count {
+  font-size: 12px;
+  color: #409eff;
   margin-top: 4px;
 }
 </style>

@@ -11,11 +11,14 @@ from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 import requests
 from functools import wraps
+from sqlalchemy import event as sa_event
+from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError
 import time
 
 # 从 config.extensions 导入 db 和 jwt，确保使用统一的实例
 from config.extensions import db, jwt, init_extensions
+from config.config import get_or_create_secret
 
 CHINA_TZ = ZoneInfo('Asia/Shanghai')
 
@@ -37,25 +40,15 @@ def sync_time_to_china():
 
 sync_time_to_china()
 
-# 数据库写操作重试工具：遇到锁冲突时自动退避重试，最多 3 次
+# 数据库提交工具：失败必须显式暴露，不能在 rollback 后假装重试成功
 def safe_commit(max_retries=3):
-    """提交数据库事务，遇到锁冲突时自动重试（指数退避）"""
-    for attempt in range(max_retries):
-        try:
-            db.session.commit()
-            return True
-        except OperationalError as e:
-            db.session.rollback()
-            if "locked" in str(e).lower() and attempt < max_retries - 1:
-                wait = 0.1 * (attempt + 1)
-                logger.warning(f"数据库锁冲突，第 {attempt + 1} 次重试（等待 {wait:.1f}s）")
-                time.sleep(wait)
-                continue
-            raise
-        except Exception:
-            db.session.rollback()
-            raise
-    return False
+    """提交事务；任何失败都回滚并抛出异常，由调用方决定重试整个工作单元。"""
+    try:
+        db.session.commit()
+        return True
+    except Exception:
+        db.session.rollback()
+        raise
 
 # 导入枚举和工具
 # 移除循环导入，改为本地定义UserRole
@@ -67,16 +60,8 @@ app = Flask(__name__)
 # 允许不带尾部斜杠的路由（解决CORS预检请求重定向问题）
 app.url_map.strict_slashes = False
 
-# 配置应用（安全：禁止使用硬编码默认密钥，未配置环境变量时每次启动生成随机密钥）
-def _secret_from_env(name, min_length=32):
-    value = os.environ.get(name)
-    if value and len(value) >= min_length:
-        return value
-    import secrets
-    return secrets.token_urlsafe(48)
-
-
-app.config['SECRET_KEY'] = _secret_from_env('SECRET_KEY')
+# 配置应用（安全：禁止硬编码默认密钥，未配置环境变量时使用持久化密钥文件）
+app.config['SECRET_KEY'] = get_or_create_secret('SECRET_KEY')
 # 使用绝对路径避免工作目录问题
 _db_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'instance', 'topo_system.db')
 app.config['SQLALCHEMY_DATABASE_URI'] = os.environ.get('DATABASE_URL', f'sqlite:///{_db_path}')
@@ -90,13 +75,23 @@ app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {
     'pool_pre_ping': True,      # 每次使用连接前检测有效性，避免失效连接
     'pool_recycle': 3600,        # 每小时回收连接，防止长时间持有
 }
-app.config['JWT_SECRET_KEY'] = _secret_from_env('JWT_SECRET_KEY')
+app.config['JWT_SECRET_KEY'] = get_or_create_secret('JWT_SECRET_KEY')
 # access token 2 小时 + refresh token 7 天，兼顾安全与体验
 app.config['JWT_ACCESS_TOKEN_EXPIRES'] = timedelta(hours=2)
 app.config['JWT_REFRESH_TOKEN_EXPIRES'] = timedelta(days=7)
 app.config['JWT_TOKEN_LOCATION'] = ['headers']
 app.config['JWT_HEADER_NAME'] = 'Authorization'
 app.config['JWT_HEADER_TYPE'] = 'Bearer'
+@sa_event.listens_for(Engine, "connect")
+def _enable_sqlite_foreign_keys(dbapi_connection, connection_record):
+    """SQLite 默认不强制外键，对每个连接显式开启。"""
+    try:
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+    except Exception:
+        pass
+
 app.config['UPLOAD_FOLDER'] = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'uploads')
 app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024
 app.config['JSON_SORT_KEYS'] = False
@@ -105,10 +100,10 @@ app.json.ensure_ascii = False
 class CustomJSONProvider(app.json_provider_class):
     def default(self, obj):
         if isinstance(obj, datetime):
+            # 统一输出 UTC：naive 视为 UTC，aware 先转换到 UTC，全部带 Z
             if obj.tzinfo is None:
-                # naive datetime 视为 UTC，加 Z 后缀让前端正确解析
                 return obj.isoformat() + 'Z'
-            return obj.isoformat()
+            return obj.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
         return super().default(obj)
 
 app.json_provider_class = CustomJSONProvider
@@ -127,6 +122,11 @@ ALLOWED_ORIGINS = [o.strip() for o in os.environ.get(
     'CORS_ORIGINS',
     'http://localhost:3333,http://localhost:5173,http://127.0.0.1:3333,http://127.0.0.1:5173'
 ).split(',') if o.strip()]
+# init_extensions() 会再次调用 cors.init_app()，必须让它读到同一份白名单
+app.config['CORS_ORIGINS'] = ALLOWED_ORIGINS
+app.config['CORS_METHODS'] = ["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"]
+app.config['CORS_ALLOW_HEADERS'] = ["Content-Type", "Authorization", "X-Requested-With", "Accept", "Origin"]
+app.config['CORS_MAX_AGE'] = 86400
 
 cors = CORS(app, resources={
     r"/api/*": {
@@ -165,6 +165,33 @@ def after_request(response):
         response.headers['Access-Control-Expose-Headers'] = 'Content-Disposition'
         response.headers['Access-Control-Max-Age'] = '86400'
         response.headers['Vary'] = 'Origin'
+
+    # 统一 /api/ JSON 响应包络；前端拦截器只解包一次 data，业务层无需改动
+    if request.path.startswith('/api/') and response.mimetype == 'application/json':
+        payload = response.get_json(silent=True)
+        if isinstance(payload, dict) and 'success' not in payload:
+            status_code = response.status_code
+            headers = dict(response.headers)
+            if status_code < 400:
+                wrapped = {
+                    'success': True,
+                    'message': payload.get('message', ''),
+                    'data': payload,
+                    'code': 'OK'
+                }
+            else:
+                wrapped = {
+                    'success': False,
+                    'error': payload.get('error') or payload.get('message') or '请求失败',
+                    'message': payload.get('message', ''),
+                    'code': payload.get('code') or 'HTTP_ERROR'
+                }
+                if 'data' in payload:
+                    wrapped['data'] = payload['data']
+            response = jsonify(wrapped)
+            response.status_code = status_code
+            for key, value in headers.items():
+                response.headers[key] = value
     return response
 
 
@@ -212,6 +239,25 @@ def enforce_password_change():
     except Exception:
         # 强制改密检查失败不应阻断正常业务（如 token 无效交由路由层处理）
         pass
+    return None
+
+
+@app.before_request
+def validate_json_object_body():
+    """拒绝 JSON 数组/字符串等非对象请求体，避免业务层 .get() 触发 500。"""
+    if request.method not in ('POST', 'PUT', 'PATCH'):
+        return None
+    if not request.is_json:
+        return None
+    data = request.get_json(silent=True)
+    if data is None:
+        return None
+    if not isinstance(data, dict):
+        return jsonify({
+            'success': False,
+            'error': '请求体必须是 JSON 对象',
+            'code': 'VALIDATION_ERROR'
+        }), 400
     return None
 
 # 全局数据库实例获取函数
@@ -1464,6 +1510,9 @@ class Attachment(db.Model):
             'mime_type': self.mime_type,
             'uploaded_by': self.uploaded_by,
             'uploader_name': self.uploader.username if self.uploader else None,
+            'name': self.filename,
+            'size': self.file_size,
+            'url': self.file_path,
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'attachable_type': self.attachable_type,
             'attachable_id': self.attachable_id
@@ -3602,7 +3651,7 @@ except ImportError:
 CONFIG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'api', 'system_config.json')
 
 def load_mail_config():
-    """从配置文件加载邮件配置"""
+    """加载邮件配置：环境变量优先，配置文件仅提供非敏感默认值。"""
     config = {
         'EMAIL_ENABLED': os.environ.get('EMAIL_ENABLED', 'false').lower() == 'true',
         'SMTP_SERVER': os.environ.get('SMTP_SERVER', 'smtp.vip.163.com'),
@@ -3618,14 +3667,23 @@ def load_mail_config():
             with open(CONFIG_FILE, 'r', encoding='utf-8') as f:
                 system_config = json.load(f)
             mail_config = system_config.get('mail_server', {})
-            if mail_config.get('enabled'):
+            file_to_config = {
+                'host': 'SMTP_SERVER',
+                'port': 'SMTP_PORT',
+                'from_address': 'FROM_EMAIL',
+                'use_ssl': 'USE_SSL',
+            }
+            env_names = {
+                'SMTP_SERVER': 'SMTP_SERVER',
+                'SMTP_PORT': 'SMTP_PORT',
+                'FROM_EMAIL': 'FROM_EMAIL',
+                'USE_SSL': 'USE_SSL',
+            }
+            for file_key, config_key in file_to_config.items():
+                if not os.environ.get(env_names[config_key]) and mail_config.get(file_key):
+                    config[config_key] = mail_config[file_key]
+            if not os.environ.get('EMAIL_ENABLED') and mail_config.get('enabled'):
                 config['EMAIL_ENABLED'] = True
-                config['SMTP_SERVER'] = mail_config.get('host', config['SMTP_SERVER'])
-                config['SMTP_PORT'] = mail_config.get('port', config['SMTP_PORT'])
-                config['SMTP_USERNAME'] = mail_config.get('username', config['SMTP_USERNAME'])
-                config['SMTP_PASSWORD'] = mail_config.get('password', config['SMTP_PASSWORD'])
-                config['FROM_EMAIL'] = mail_config.get('from_address', config['FROM_EMAIL'])
-                config['USE_SSL'] = mail_config.get('use_ssl', True)
         except Exception as e:
             logger.warning(f"读取邮件配置文件失败: {e}")
 
@@ -3822,6 +3880,16 @@ def register_api_blueprints():
     @app.errorhandler(Exception)
     def app_handle_exception(error):
         import traceback
+        # JWT 认证失败返回 401，让前端清理登录态并跳转登录页
+        from flask_jwt_extended.exceptions import JWTExtendedException
+        if isinstance(error, JWTExtendedException):
+            logger.warning(f"JWT 验证失败: {error}")
+            return jsonify({
+                'success': False,
+                'error': '登录已过期，请重新登录',
+                'code': 'UNAUTHORIZED'
+            }), 401
+
         logger.error(f"App unhandled exception: {error}\n{traceback.format_exc()}")
         # 如果是HTTP异常，使用其状态码
         from werkzeug.exceptions import HTTPException
@@ -3833,7 +3901,7 @@ def register_api_blueprints():
             }), error.code
         return jsonify({
             'success': False,
-            'error': f'请求处理失败: {str(error)}',
+            'error': '服务器内部错误，请稍后重试',
             'code': 'UNHANDLED_ERROR'
         }), 500
 
@@ -4502,13 +4570,14 @@ def init_db():
             
             logger.info("数据库表创建完成")
             
-            # 创建基本的默认用户（如果不存在）
+            # 创建默认管理员：仅在不存在时创建，且不再自动给已有账号提权
             try:
-                # 检查是否已存在管理员用户
                 existing_admin = User.query.filter_by(username='admin').first()
                 if not existing_admin:
-                    # 创建默认管理员用户
                     import secrets
+                    configured_password = os.environ.get('INITIAL_ADMIN_PASSWORD', '')
+                    generated = len(configured_password) < 8
+                    initial_password = secrets.token_urlsafe(16) if generated else configured_password
                     salt = secrets.token_hex(16)
                     admin_user = User(
                         username='admin',
@@ -4520,23 +4589,37 @@ def init_db():
                         department='',
                         salt=salt
                     )
-                    admin_user.set_password('admin123')
+                    admin_user.set_password(initial_password)
+                    try:
+                        admin_user.must_change_password = True
+                    except Exception:
+                        pass
 
-                    # 添加到数据库
                     db.session.add(admin_user)
                     db.session.commit()
 
-                    logger.info("默认管理员用户创建成功: username=admin, email=admin@example.com, password=admin123")
+                    if generated:
+                        password_file = os.path.join(
+                            os.path.dirname(os.path.abspath(__file__)),
+                            'instance', 'initial_admin_password.txt'
+                        )
+                        try:
+                            os.makedirs(os.path.dirname(password_file), exist_ok=True)
+                            with open(password_file, 'w', encoding='utf-8') as f:
+                                f.write(initial_password)
+                            try:
+                                os.chmod(password_file, 0o600)
+                            except OSError:
+                                pass
+                            logger.warning(
+                                "已生成随机管理员初始密码，请查看 backend/instance/initial_admin_password.txt（首次登录后必须修改）"
+                            )
+                        except OSError:
+                            logger.error("无法写入管理员初始密码文件，请使用 INITIAL_ADMIN_PASSWORD 环境变量")
+                    else:
+                        logger.warning("已通过 INITIAL_ADMIN_PASSWORD 创建管理员，首次登录必须修改密码")
                 else:
-                    # 更新已存在的admin用户为系统管理员
-                    if not existing_admin.is_super_admin:
-                        existing_admin.is_super_admin = True
-                        existing_admin.is_admin = True
-                        existing_admin.position = '系统管理员'
-                        existing_admin.department = ''
-                        db.session.commit()
-                        logger.info("已更新admin用户为系统管理员")
-                    logger.info("管理员用户已存在，跳过创建")
+                    logger.info("管理员用户已存在，跳过创建（不会自动提权）")
                     
             except Exception as e:
                 logger.warning(f"创建默认用户失败: {str(e)}")
@@ -4590,7 +4673,7 @@ class KnowledgeVersion(db.Model):
     title = Column(String(200), nullable=False)
     content = Column(Text, nullable=False)
     created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
-    created_at = Column(DateTime, default=datetime.now)
+    created_at = Column(DateTime, default=datetime.utcnow)
     change_summary = Column(String(500))
     
     article = relationship('KnowledgeArticle', backref='versions')
@@ -4607,7 +4690,7 @@ class KnowledgeShare(db.Model):
     share_token = Column(String(32), unique=True, nullable=False)
     password = Column(String(64))
     created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
-    created_at = Column(DateTime, default=datetime.now)
+    created_at = Column(DateTime, default=datetime.utcnow)
     expire_at = Column(DateTime)
     allow_download = Column(Boolean, default=True)
     view_count = Column(Integer, default=0)
@@ -4626,7 +4709,7 @@ class KnowledgeLink(db.Model):
     from_article_id = Column(Integer, ForeignKey('knowledge_articles.id'), nullable=False)
     to_article_id = Column(Integer, ForeignKey('knowledge_articles.id'), nullable=False)
     context = Column(String(200))
-    created_at = Column(DateTime, default=datetime.now)
+    created_at = Column(DateTime, default=datetime.utcnow)
     
     from_article = relationship('KnowledgeArticle', foreign_keys=[from_article_id], backref='outgoing_links')
     to_article = relationship('KnowledgeArticle', foreign_keys=[to_article_id], backref='incoming_links')
@@ -4641,7 +4724,7 @@ class KnowledgeTagEnhanced(db.Model):
     name = Column(String(50), unique=True, nullable=False)
     color = Column(String(7), default='#409EFF')
     description = Column(String(200))
-    created_at = Column(DateTime, default=datetime.now)
+    created_at = Column(DateTime, default=datetime.utcnow)
 
 
 # 文章标签关联表
@@ -4659,7 +4742,7 @@ class KnowledgeFavorite(db.Model):
     id = Column(Integer, primary_key=True)
     article_id = Column(Integer, ForeignKey('knowledge_articles.id'), nullable=False)
     user_id = Column(Integer, ForeignKey('users.id'), nullable=False)
-    created_at = Column(DateTime, default=datetime.now)
+    created_at = Column(DateTime, default=datetime.utcnow)
     folder_name = Column(String(100))
     
     article = relationship('KnowledgeArticle', backref='favorites')
@@ -4674,7 +4757,7 @@ class KnowledgeReadRecord(db.Model):
     id = Column(Integer, primary_key=True)
     article_id = Column(Integer, ForeignKey('knowledge_articles.id'), nullable=False)
     user_id = Column(Integer, ForeignKey('users.id'), nullable=False)
-    read_at = Column(DateTime, default=datetime.now)
+    read_at = Column(DateTime, default=datetime.utcnow)
     read_duration = Column(Integer, default=0)
     is_finished = Column(Boolean, default=False)
     
@@ -4692,8 +4775,8 @@ class KnowledgeComment(db.Model):
     user_id = Column(Integer, ForeignKey('users.id'), nullable=False)
     content = Column(Text, nullable=False)
     block_id = Column(String(50))
-    created_at = Column(DateTime, default=datetime.now)
-    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     parent_id = Column(Integer, ForeignKey('knowledge_comments.id'))
     is_resolved = Column(Boolean, default=False)
     

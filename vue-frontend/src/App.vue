@@ -584,7 +584,7 @@ const hasModule = (moduleCode) => {
   const u = currentUser.value
   if (!u) return false
   // 超级管理员、admin/manager 角色默认拥有所有模块
-  if (u.is_super_admin || u.is_admin) return true
+  if (u.is_super_admin || u.is_admin || u.role === 'admin' || u.role === 'manager') return true
   const list = u.accessible_modules
   if (Array.isArray(list)) {
     return list.includes(moduleCode)
@@ -622,7 +622,7 @@ const userAvatar = computed(() => {
       return currentUser.value.avatar
     }
     // 拼接完整的API基础URL
-    const baseURL = import.meta.env.PROD ? 'http://localhost:5000' : ''
+    const baseURL = import.meta.env.VITE_API_BASE_URL || ''
     return `${baseURL}${currentUser.value.avatar}`
   }
   return '/avatar-placeholder.png'

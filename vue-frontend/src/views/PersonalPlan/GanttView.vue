@@ -176,6 +176,10 @@ import { ref, computed, onMounted, reactive } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Document, Download } from '@element-plus/icons-vue'
 import { apiService } from '@/services/api'
+import { useUserStore } from '@/stores/user'
+
+const userStore = useUserStore()
+const baselineKey = computed(() => `gantt_baseline_${userStore.currentUser?.id || 'anonymous'}`)
 
 const timeScale = ref('week')
 const zoomLevel = ref(3)
@@ -451,25 +455,78 @@ const handleCellClick = (task, date) => {
   }
 }
 
-const saveBaseline = async () => {
+const loadBaselineMap = () => {
   try {
-    ElMessage.success('基线已保存（模拟）')
+    const parsed = JSON.parse(localStorage.getItem(baselineKey.value) || '{}')
+    return parsed && typeof parsed === 'object' ? parsed : {}
   } catch (error) {
+    return {}
+  }
+}
+
+const saveBaseline = async () => {
+  if (!ganttTasks.value.length) {
+    ElMessage.warning('暂无可保存基线的任务')
+    return
+  }
+  try {
+    const baselineMap = loadBaselineMap()
+    const savedAt = new Date().toISOString()
+    ganttTasks.value.forEach(task => {
+      baselineMap[task.id] = {
+        start_date: task.start_date,
+        due_date: task.due_date,
+        progress: task.progress || 0,
+        saved_at: savedAt
+      }
+      task.baseline = { ...baselineMap[task.id] }
+    })
+    localStorage.setItem(baselineKey.value, JSON.stringify(baselineMap))
+    showBaseline.value = true
+    ElMessage.success(`已保存 ${ganttTasks.value.length} 个任务的基线`)
+  } catch (error) {
+    console.error('保存甘特图基线失败:', error)
     ElMessage.error('保存失败')
   }
 }
 
 const exportGantt = () => {
-  ElMessage.info('导出功能开发中')
+  if (!ganttTasks.value.length) {
+    ElMessage.warning('暂无可导出的任务')
+    return
+  }
+  const escape = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`
+  const header = ['任务ID', '任务名称', '开始日期', '结束日期', '进度', '优先级', '状态']
+  const rows = ganttTasks.value.map(task => [
+    task.id,
+    task.title,
+    task.start_date,
+    task.due_date,
+    `${task.progress || 0}%`,
+    task.priority,
+    task.status
+  ].map(escape).join(','))
+  const csv = '\uFEFF' + [header.map(escape).join(','), ...rows].join('\r\n')
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.setAttribute('download', `甘特图任务_${new Date().toISOString().slice(0, 10)}.csv`)
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
+  ElMessage.success('甘特图任务已导出')
 }
 
 const loadGanttTasks = async () => {
   try {
     const data = await apiService.personalPlan.getTasks({})
+    const baselineMap = loadBaselineMap()
     ganttTasks.value = Array.isArray(data?.tasks) ? data.tasks.map(t => ({
       ...t,
       ownerAvatar: '/avatar-placeholder.png',
-      baseline: null
+      baseline: baselineMap[t.id] || null
     })) : []
     updateTodayPosition()
   } catch (error) {

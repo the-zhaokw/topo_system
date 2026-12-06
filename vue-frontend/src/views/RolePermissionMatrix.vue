@@ -25,7 +25,7 @@
             </div>
             <div class="title-text">
               <h1>角色权限矩阵</h1>
-              <p class="subtitle">查看各角色默认拥有的功能权限（行=权限项，列=角色）</p>
+              <p class="subtitle">只读参考：查看各角色默认权限（行=权限项，列=角色）。实际授权请在权限模板或用户模块权限中修改。</p>
             </div>
           </div>
         </div>
@@ -127,6 +127,12 @@
           <el-button @click="resetFilters">
             <el-icon><Refresh /></el-icon>
             重置
+          </el-button>
+          <el-button type="primary" plain @click="$router.push('/users/permission-templates')">
+            权限模板
+          </el-button>
+          <el-button type="success" plain @click="$router.push('/users/module-permissions')">
+            用户模块权限
           </el-button>
         </div>
 

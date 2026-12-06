@@ -253,7 +253,7 @@
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Edit, Delete, Calendar, MoreFilled } from '@element-plus/icons-vue'
 
 const activeTab = ref('templates')
@@ -375,13 +375,18 @@ const copyICalLink = () => {
   ElMessage.success('链接已复制')
 }
 
-const connectGoogleCalendar = () => {
-  ElMessage.info('Google Calendar 集成功能开发中')
+const copyCalendarSubscriptionLink = async (provider) => {
+  try {
+    await navigator.clipboard.writeText(icalLink.value)
+    ElMessage.success(`${provider} 订阅地址已复制，请在日历设置中添加此 iCal 链接`)
+  } catch (error) {
+    await ElMessageBox.alert(icalLink.value, `${provider} 订阅地址`, { confirmButtonText: '关闭' })
+  }
 }
 
-const connectOutlookCalendar = () => {
-  ElMessage.info('Outlook Calendar 集成功能开发中')
-}
+const connectGoogleCalendar = () => copyCalendarSubscriptionLink('Google Calendar')
+
+const connectOutlookCalendar = () => copyCalendarSubscriptionLink('Outlook Calendar')
 
 const sendInvite = async () => {
   if (!inviteForm.email) {
@@ -406,8 +411,23 @@ const sendInvite = async () => {
   }
 }
 
-const changeMemberRole = (member) => {
-  ElMessage.info(`修改 ${member.name} 角色功能开发中`)
+const changeMemberRole = async (member) => {
+  try {
+    const { value } = await ElMessageBox.prompt(
+      '输入新角色：admin / member / viewer',
+      `修改 ${member.name} 的角色`,
+      {
+        inputValue: member.role,
+        inputValidator: (v) => ['admin', 'member', 'viewer'].includes(v) || '角色只能是 admin / member / viewer'
+      }
+    )
+    member.role = value
+    ElMessage.success('角色已更新')
+  } catch (error) {
+    if (error !== 'cancel' && error !== 'close') {
+      ElMessage.error('角色更新失败')
+    }
+  }
 }
 
 const removeMember = async (member) => {

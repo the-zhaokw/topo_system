@@ -422,7 +422,7 @@ import LiquidGlassCard from '@/components/common/LiquidGlassCard.vue'
 import { parseUTCDate } from '@/utils/dateUtils'
 
 // API 基础 URL：路径已带 /api 前缀，dev 模式留空走 Vite 代理，生产环境补全后端地址
-const API_BASE_URL = import.meta.env.DEV ? '' : 'http://172.18.36.249:5000'
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || ''
 
 const router = useRouter()
 const route = useRoute()
@@ -616,10 +616,11 @@ const handleMenuSelect = (index) => {
       // 我的收藏 - 使用 favorites 参数
       break
     case 'recent':
-      // TODO: 加载最近浏览
+      // 最近浏览：按最近更新排序
+      searchForm.sort = 'updated'
       break
     case 'pinned':
-      // TODO: 加载置顶
+      // 置顶筛选在 loadArticles 中通过 is_pinned 参数处理
       break
   }
   handleSearch()
@@ -703,7 +704,29 @@ const handleSave = async (articleData) => {
 const handleCommand = async (cmd, article) => {
   switch (cmd) {
     case 'share':
-      // TODO: 分享功能
+      try {
+        const result = await apiRequest(`/api/knowledge/articles/${article.id}/shares`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ allow_download: true })
+        })
+        const data = result?.data || result
+        const sharePath = data?.share_url || ''
+        const shareUrl = sharePath ? `${window.location.origin}/#${sharePath}` : ''
+        if (!shareUrl) {
+          ElMessage.error('分享链接创建失败')
+          break
+        }
+        try {
+          await navigator.clipboard.writeText(shareUrl)
+          ElMessage.success('分享链接已复制到剪贴板')
+        } catch (e) {
+          await ElMessageBox.alert(shareUrl, '分享链接', { confirmButtonText: '复制后关闭' })
+        }
+      } catch (error) {
+        console.error('创建分享链接失败:', error)
+        ElMessage.error('分享失败')
+      }
       break
     case 'favorite':
       try {

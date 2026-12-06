@@ -103,7 +103,7 @@ def handle_exception(error):
     logger.error(f"Auth unhandled exception: {error}\n{traceback.format_exc()}")
     return jsonify({
         'success': False,
-        'error': f'请求处理失败: {str(error)}',
+        'error': '服务器内部错误，请稍后重试',
         'code': 'UNHANDLED_ERROR'
     }), 500
 
@@ -823,14 +823,16 @@ def logout():
     # 将当前 access token 与 refresh token 一并加入黑名单，防止登出后继续被使用
     try:
         from config.extensions import revoke_token
-        revoke_token(get_jwt().get('jti'))
+        jwt_claims = get_jwt()
+        revoke_token(jwt_claims.get('jti'), jwt_claims.get('exp'))
         # 前端登出时携带 refresh_token，同步吊销
         refresh_token = (request.get_json(silent=True) or {}).get('refresh_token')
         if not refresh_token:
             refresh_token = request.headers.get('X-Refresh-Token')
         if refresh_token:
             try:
-                revoke_token(decode_token(refresh_token).get('jti'))
+                refresh_claims = decode_token(refresh_token)
+                revoke_token(refresh_claims.get('jti'), refresh_claims.get('exp'))
             except Exception:
                 pass
     except Exception:

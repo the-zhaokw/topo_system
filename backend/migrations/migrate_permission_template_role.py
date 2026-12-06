@@ -63,19 +63,19 @@ def migrate():
             else:
                 print("  - role 列已存在，跳过")
 
-            # 2. 回填各内置模板的 role
+            # 2. 仅回填 role 为空的内置模板，不覆盖管理员已有配置
             for name, role in TEMPLATE_ROLE_MAP.items():
                 db.session.execute(
-                    text("UPDATE permission_templates SET role=:r WHERE name=:n AND is_builtin=1"),
+                    text("UPDATE permission_templates SET role=:r WHERE name=:n AND is_builtin=1 AND (role IS NULL OR role='')"),
                     {'r': role, 'n': name}
                 )
             db.session.commit()
-            print(f"  - 已回填 {len(TEMPLATE_ROLE_MAP)} 个内置模板的 role")
+            print(f"  - 已检查 {len(TEMPLATE_ROLE_MAP)} 个内置模板的 role（仅回填空值）")
 
             # 3. 更新测试工程师模板的 allowed_permissions（补充考勤权限）
             test_json = json.dumps(TEST_ENGINEER_ALLOWED, ensure_ascii=False)
             db.session.execute(
-                text("UPDATE permission_templates SET allowed_permissions=:a WHERE name='测试工程师模板' AND is_builtin=1"),
+                text("UPDATE permission_templates SET allowed_permissions=:a WHERE name='测试工程师模板' AND is_builtin=1 AND (allowed_permissions IS NULL OR allowed_permissions='' OR allowed_permissions='[]')"),
                 {'a': test_json}
             )
             print("  - 已更新测试工程师模板的 allowed_permissions（补充考勤权限）")
@@ -83,7 +83,7 @@ def migrate():
             # 4. 更新开发工程师模板的 allowed_permissions（补充考勤权限）
             dev_json = json.dumps(SOFTWARE_ENGINEER_ALLOWED, ensure_ascii=False)
             db.session.execute(
-                text("UPDATE permission_templates SET allowed_permissions=:a WHERE name='开发工程师模板' AND is_builtin=1"),
+                text("UPDATE permission_templates SET allowed_permissions=:a WHERE name='开发工程师模板' AND is_builtin=1 AND (allowed_permissions IS NULL OR allowed_permissions='' OR allowed_permissions='[]')"),
                 {'a': dev_json}
             )
             print("  - 已更新开发工程师模板的 allowed_permissions（补充考勤权限）")

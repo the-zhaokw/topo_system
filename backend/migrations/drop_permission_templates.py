@@ -5,6 +5,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from enhanced_app import app, db, init_extensions
 from sqlalchemy import text
 
+if os.environ.get('ALLOW_DROP_PERMISSION_TEMPLATES') != 'yes':
+    raise RuntimeError(
+        '该脚本会删除 permission_templates 表。确认备份后请设置 '
+        'ALLOW_DROP_PERMISSION_TEMPLATES=yes 再执行。'
+    )
+
 init_extensions(app)
 with app.app_context():
     print("Dropping permission_templates (if exists)...")

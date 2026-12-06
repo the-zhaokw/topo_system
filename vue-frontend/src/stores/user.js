@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { apiService } from '@/services/api'
+import { checkPermission } from '@/utils/position'
 
 const getStoredUser = () => {
   const userStr = localStorage.getItem('user')
@@ -32,7 +33,7 @@ export const useUserStore = defineStore('user', {
     canAccessModule: (state) => (code) => {
       const u = state.currentUser
       if (!u) return false
-      if (u.is_super_admin || u.is_admin) return true
+      if (u.is_super_admin || u.is_admin || u.role === 'admin' || u.role === 'manager') return true
       const modules = u.accessible_modules
       if (!Array.isArray(modules)) return false
       return modules.includes(code)
@@ -44,42 +45,32 @@ export const useUserStore = defineStore('user', {
     hasPermission: (state) => (code) => {
       const u = state.currentUser
       if (!u) return false
-      // 超级管理员 / 系统管理员
       if (u.is_super_admin || u.is_admin) return true
-      const cp = u.custom_permissions || {}
-      // 限制权限优先：denied 视为无权限
-      if (Array.isArray(cp.denied) && cp.denied.includes(code)) return false
-      // 额外权限显式授予
-      if (Array.isArray(cp.allowed) && cp.allowed.includes(code)) return true
-      // 与后端 User.check_permission 对齐：职位权限同样授予
-      if (Array.isArray(u.position_permissions) && u.position_permissions.includes(code)) return true
-      return false
+      return checkPermission(u, code)
     },
     /**
      * 检查用户是否拥有任一/全部指定权限
      * @param {string|string[]} codes
      * @param {boolean} all - true 表示要全部满足；false（默认）任一即可
      */
-    hasAnyPermission: (state) => (codes) => {
+    hasAnyPermission: (state) => (codes, all = false) => {
       if (!Array.isArray(codes) || codes.length === 0) return false
-      return codes.some(c => state.currentUser && (state.currentUser.is_super_admin || state.currentUser.is_admin || (() => {
-        const cp = state.currentUser.custom_permissions || {}
-        if (Array.isArray(cp.denied) && cp.denied.includes(c)) return false
-        if (Array.isArray(cp.allowed) && cp.allowed.includes(c)) return true
-        return false
-      })()))
+      const u = state.currentUser
+      if (!u) return false
+      if (u.is_super_admin || u.is_admin) return true
+      return all
+        ? codes.every(c => checkPermission(u, c))
+        : codes.some(c => checkPermission(u, c))
     },
     /**
      * 检查用户是否拥有全部指定权限
      */
     hasAllPermission: (state) => (codes) => {
       if (!Array.isArray(codes) || codes.length === 0) return false
-      return codes.every(c => state.currentUser && (state.currentUser.is_super_admin || state.currentUser.is_admin || (() => {
-        const cp = state.currentUser.custom_permissions || {}
-        if (Array.isArray(cp.denied) && cp.denied.includes(c)) return false
-        if (Array.isArray(cp.allowed) && cp.allowed.includes(c)) return true
-        return false
-      })()))
+      const u = state.currentUser
+      if (!u) return false
+      if (u.is_super_admin || u.is_admin) return true
+      return codes.every(c => checkPermission(u, c))
     }
   },
 
@@ -159,7 +150,10 @@ export const useUserStore = defineStore('user', {
         return userData
       } catch (error) {
         console.error('获取用户信息失败:', error)
-        this.logout()
+        const status = error.response?.status
+        if (status === 401 || status === 403) {
+          await this.logout()
+        }
         return null
       } finally {
         this.userLoading = false
@@ -188,7 +182,7 @@ export const useUserStore = defineStore('user', {
       try {
         const response = await apiService.auth.updateProfile(profileData)
         if (this.currentUser) {
-          this.currentUser = { ...this.currentUser, ...response }
+          this.setUser({ ...this.currentUser, ...response })
         }
         return { success: true, message: '更新成功' }
       } catch (error) {

@@ -1,7 +1,9 @@
 # -*- mode: python ; coding: utf-8 -*-
 import os
+import setuptools
 
 block_cipher = None
+setuptools_text_dir = os.path.join(os.path.dirname(setuptools.__file__), '_vendor', 'jaraco', 'text')
 
 spec_dir = os.path.dirname(os.path.abspath(SPEC))
 project_root = os.path.dirname(os.path.dirname(spec_dir))
@@ -9,6 +11,8 @@ backend_dir = os.path.join(project_root, 'backend')
 api_dir = os.path.join(backend_dir, 'api')
 models_dir = os.path.join(backend_dir, 'models')
 services_dir = os.path.join(backend_dir, 'services')
+config_dir = os.path.join(backend_dir, 'config')
+utils_dir = os.path.join(backend_dir, 'utils')
 
 a = Analysis(
     ['start_packaged.py'],
@@ -28,6 +32,7 @@ a = Analysis(
         (os.path.join(backend_dir, 'logging_decorators.py'), '.'),
         (os.path.join(backend_dir, 'archive', 'state_machine.py'), '.'),
         ('init_on_install.py', '.'),
+        (os.path.join(setuptools_text_dir, 'Lorem ipsum.txt'), 'setuptools/_vendor/jaraco/text'),
     ],
     hiddenimports=[
         'flask',
@@ -59,6 +64,14 @@ a = Analysis(
         'flask_socketio',
         'pymysql',
         'mysql.connector',
+        'enhanced_app',
+        'restful_api',
+        'websocket_notifications',
+        'logging_config',
+        'logging_decorators',
+        'archive.state_machine',
+        'zoneinfo',
+        'tzdata',
     ],
     hookspath=[],
     hooksconfig={},

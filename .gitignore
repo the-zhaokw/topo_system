@@ -15,7 +15,11 @@ env/
 .pytest_cache/
 
 # Backend instance & runtime data
-# backend/instance/ 已被有意追踪（主数据库 topo_system.db）
+# backend/instance/ 已被有意追踪（主数据库 topo_system.db），但本地密钥不入库
+backend/instance/*.key
+backend/instance/revoked_tokens.json
+backend/instance/search_history.json
+backend/instance/initial_admin_password.txt
 backend/uploads/
 backend/test_*.py
 /instance/

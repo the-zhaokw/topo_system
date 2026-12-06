@@ -29,6 +29,29 @@ class EmailService:
         if 'mail_server' in self.config:
             self.config = self.config['mail_server']
 
+        env_map = {
+            'enabled': ('EMAIL_ENABLED', 'bool'),
+            'host': ('SMTP_SERVER', 'str'),
+            'port': ('SMTP_PORT', 'int'),
+            'username': ('SMTP_USERNAME', 'str'),
+            'password': ('SMTP_PASSWORD', 'str'),
+            'from_address': ('FROM_EMAIL', 'str'),
+            'use_ssl': ('USE_SSL', 'bool'),
+        }
+        for field, (env_name, value_type) in env_map.items():
+            env_value = os.environ.get(env_name)
+            if env_value is None or env_value == '':
+                continue
+            if value_type == 'bool':
+                self.config[field] = env_value.lower() == 'true'
+            elif value_type == 'int':
+                try:
+                    self.config[field] = int(env_value)
+                except ValueError:
+                    pass
+            else:
+                self.config[field] = env_value
+
         self.enabled = self.config.get('enabled', True)
         self.host = self.config.get('host', 'smtp.163.com')
         self.port = self.config.get('port', 465)

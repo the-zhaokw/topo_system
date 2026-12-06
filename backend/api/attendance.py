@@ -1852,6 +1852,77 @@ def create_user_shifts_batch():
         traceback.print_exc()
         return jsonify({'error': '批量排班失败'}), 500
 
+# 更新单条用户排班安排
+@attendance_bp.route('/user-shifts/<int:user_shift_id>', methods=['PUT'])
+@jwt_required()
+@require_permission('attendance:user_shift_assign')
+def update_user_shift(user_shift_id):
+    """调整单个用户的班次与生效日期。"""
+    db = get_db()
+    logger = get_logger()
+    create_audit_log = get_create_audit_log()
+    User, _, _, _, _, _, ShiftSchedule, UserShift, _, _, _ = get_models()
+
+    try:
+        current_user_id = get_jwt_identity()
+        current_user = User.query.get(int(current_user_id))
+        if not current_user or current_user.role != 'admin':
+            return jsonify({'error': '无权限操作'}), 403
+
+        user_shift = UserShift.query.get(user_shift_id)
+        if not user_shift:
+            return jsonify({'error': '排班记录不存在'}), 404
+
+        data = request.get_json(silent=True) or {}
+        user_id = data.get('user_id', user_shift.user_id)
+        shift_id = data.get('shift_id', user_shift.shift_id)
+        try:
+            user_id = int(user_id)
+            shift_id = int(shift_id)
+        except (TypeError, ValueError):
+            return jsonify({'error': '员工和班次参数无效'}), 400
+        if not User.query.get(user_id):
+            return jsonify({'error': '员工不存在'}), 404
+        if not ShiftSchedule.query.get(shift_id):
+            return jsonify({'error': '班次不存在'}), 404
+
+        date_range = data.get('date_range') or []
+        effective_date = user_shift.effective_date
+        expire_date = user_shift.expire_date
+        if isinstance(date_range, list) and len(date_range) == 2 and date_range[0]:
+            try:
+                effective_date = datetime.strptime(date_range[0], '%Y-%m-%d')
+                expire_date = datetime.strptime(date_range[1], '%Y-%m-%d') if date_range[1] else None
+            except ValueError:
+                return jsonify({'error': '日期格式错误，应为 YYYY-MM-DD'}), 400
+            if expire_date and expire_date < effective_date:
+                return jsonify({'error': '结束日期不能早于开始日期'}), 400
+
+        user_shift.user_id = user_id
+        user_shift.shift_id = shift_id
+        user_shift.effective_date = effective_date
+        user_shift.expire_date = expire_date
+        db.session.commit()
+
+        try:
+            create_audit_log(
+                user_id=current_user_id,
+                action='update',
+                resource_type='user_shift',
+                resource_id=user_shift.id,
+                details=f'调整排班: user_id={user_id}, shift_id={shift_id}',
+                request=request
+            )
+        except Exception:
+            pass
+
+        return jsonify({'message': '排班调整成功', 'id': user_shift.id})
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"Error updating user shift: {str(e)}")
+        return jsonify({'error': '排班调整失败'}), 500
+
+
 # 删除用户排班安排
 @attendance_bp.route('/user-shifts/<int:user_shift_id>', methods=['DELETE'])
 @jwt_required()

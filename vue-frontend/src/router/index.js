@@ -886,20 +886,13 @@ function getPermissionErrorMessage(path) {
   return '权限不足，无法访问该页面'
 }
 
-function handleRoute(to, next, userStore) {
+function handleRoute(to, next, userStore, attempts = 0) {
   // 检查是否有 token 存在（即使 currentUser 还没加载完成）
   const hasToken = !!localStorage.getItem('token')
 
-  // 如果有 token 但用户信息还没加载完成，需要等待
-  if (hasToken && !userStore.currentUser && userStore.userLoading) {
-    const waitForUserLoad = () => {
-      if (!userStore.userLoading) {
-        continueHandleRoute(to, next, userStore)
-      } else {
-        setTimeout(waitForUserLoad, 50)
-      }
-    }
-    waitForUserLoad()
+  // 有 token 但用户信息未加载时最多等待 5 秒，避免无上限轮询挂起导航
+  if (hasToken && !userStore.currentUser && userStore.userLoading && attempts < 100) {
+    setTimeout(() => handleRoute(to, next, userStore, attempts + 1), 50)
     return
   }
 
@@ -913,10 +906,10 @@ function continueHandleRoute(to, next, userStore) {
     return
   }
 
-  // 对于登录页面，我们总是允许访问，不做自动重定向
+  // 已登录用户访问登录页时重定向到工作台
   if (to.path === '/login') {
     if (userStore.isAuthenticated) {
-      next()
+      next('/dashboard')
     } else {
       next()
     }
@@ -973,8 +966,13 @@ function continueHandleRoute(to, next, userStore) {
     }
   }
 
-  // 首先检查路由的 meta.allowedRoles 配置（统一用 roleMatches，兼容 position 模型）
+  // 有模块权限码时以其为准；否则再核对旧的角色白名单，避免双重标准误拦
   const currentUser = userStore.currentUser
+  if (requiredModule) {
+    next()
+    return
+  }
+
   if (to.meta?.allowedRoles) {
     if (!roleMatches(currentUser, to.meta.allowedRoles)) {
       next('/dashboard')

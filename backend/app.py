@@ -1,7 +1,11 @@
 """
-Flask应用入口模块
-重构后的主应用文件，替代原有的enhanced_app.py
+Flask应用入口模块（已废弃）
+实际入口请使用 enhanced_app:app 或 run_app.py。
 """
+raise RuntimeError(
+    'backend/app.py 是废弃的空壳入口，未注册任何 API。'
+    '请使用 enhanced_app:app 或 run_app.py 启动服务。'
+)
 import os
 import logging
 from flask import Flask, request, jsonify, send_from_directory
@@ -82,12 +86,10 @@ def register_blueprints(app):
     Args:
         app: Flask应用实例
     """
-    # 这里可以注册各个API蓝图
-    # from api.auth import auth_bp
-    # from api.projects import projects_bp
-    # app.register_blueprint(auth_bp, url_prefix='/api/auth')
-    # app.register_blueprint(projects_bp, url_prefix='/api/projects')
-    pass
+    raise RuntimeError(
+        'backend/app.py 是废弃的空壳入口，未注册任何 API。'
+        '请使用 enhanced_app:app 或 run_app.py 启动服务。'
+    )
 
 
 def register_error_handlers(app):

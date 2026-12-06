@@ -1,0 +1,12 @@
+Traceback (most recent call last):
+  File "start_packaged.py", line 56, in start_backend
+ModuleNotFoundError: No module named 'enhanced_app'
+Exception in thread Thread-1 (start_backend):
+Traceback (most recent call last):
+  File "threading.py", line 1073, in _bootstrap_inner
+  File "threading.py", line 1010, in run
+  File "start_packaged.py", line 56, in start_backend
+ModuleNotFoundError: No module named 'enhanced_app'
+127.0.0.1 - - [06/Dec/2026 16:06:24] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 16:06:24] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 16:06:24] "GET /favicon.ico HTTP/1.1" 404 -

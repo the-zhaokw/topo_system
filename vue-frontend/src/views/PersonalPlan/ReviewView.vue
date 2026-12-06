@@ -294,8 +294,53 @@ const copyReport = () => {
   ElMessage.success('已复制到剪贴板')
 }
 
+const downloadBlob = (blob, filename) => {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.setAttribute('download', filename)
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
+}
+
 const exportReport = (format) => {
-  ElMessage.info(`导出${format.toUpperCase()}功能开发中`)
+  const date = new Date().toISOString().slice(0, 10)
+  if (format === 'pdf') {
+    window.print()
+    return
+  }
+  if (format === 'csv') {
+    const csv = '\uFEFF' + weeklyReport.value.split('\n')
+      .map(line => `"${String(line).replace(/"/g, '""')}"`)
+      .join('\r\n')
+    downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `周报_${date}.csv`)
+    ElMessage.success('CSV 已导出')
+    return
+  }
+  if (format === 'image') {
+    const lines = weeklyReport.value.split('\n')
+    const canvas = document.createElement('canvas')
+    const ctx = canvas.getContext('2d')
+    const lineHeight = 24
+    const padding = 32
+    canvas.width = 900
+    canvas.height = Math.max(240, lines.length * lineHeight + padding * 2)
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.fillStyle = '#1f2937'
+    ctx.font = '16px sans-serif'
+    lines.forEach((line, index) => {
+      ctx.fillText(String(line).slice(0, 110), padding, padding + index * lineHeight)
+    })
+    canvas.toBlob((blob) => {
+      if (blob) {
+        downloadBlob(blob, `周报_${date}.png`)
+        ElMessage.success('图片已导出')
+      }
+    }, 'image/png')
+  }
 }
 
 const exportMarkdown = () => {

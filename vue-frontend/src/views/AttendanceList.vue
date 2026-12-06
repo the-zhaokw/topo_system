@@ -1041,7 +1041,7 @@ const handleCurrentChange = (page) => {
 
 const handleEdit = (record) => {
   // 跳转到编辑页面
-  window.location.href = `/attendance/${record.id}`
+  router.push(`/attendance/records/${record.id}`)
 }
 
 // 查看详情

@@ -1,6 +1,10 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+import os
+import setuptools
+
 block_cipher = None
+setuptools_text_dir = os.path.join(os.path.dirname(setuptools.__file__), '_vendor', 'jaraco', 'text')
 
 a = Analysis(
     ['run_app.py'],
@@ -13,6 +17,7 @@ a = Analysis(
         ('.\\models', 'models'),
         ('.\\services', 'services'),
         ('.\\api', 'api'),
+        (os.path.join(setuptools_text_dir, 'Lorem ipsum.txt'), 'setuptools/_vendor/jaraco/text'),
     ],
     hiddenimports=[
         'flask',
@@ -41,6 +46,8 @@ a = Analysis(
         'flask_socketio',
         'socketio',
         'eventlet',
+        'zoneinfo',
+        'tzdata',
     ],
     hookspath=[],
     hooksconfig={},

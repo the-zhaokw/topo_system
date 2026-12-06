@@ -2,8 +2,7 @@
 基础模型模块
 提供基础模型类和通用枚举基类
 """
-from datetime import datetime
-from utils.time_utils import now_china
+from datetime import datetime, timezone
 from config.extensions import db
 import enum
 
@@ -16,8 +15,8 @@ class BaseModel(db.Model):
     __abstract__ = True
     
     id = db.Column(db.Integer, primary_key=True)
-    created_at = db.Column(db.DateTime, default=now_china)
-    updated_at = db.Column(db.DateTime, default=now_china, onupdate=now_china)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     
     def to_dict(self):
         """
@@ -31,7 +30,10 @@ class BaseModel(db.Model):
             value = getattr(self, column.name)
             # 处理日期时间类型
             if isinstance(value, datetime):
-                value = value.isoformat() if value else None
+                if value.tzinfo is None:
+                    value = value.isoformat() + 'Z' if value else None
+                else:
+                    value = value.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z') if value else None
             result[column.name] = value
         return result
     

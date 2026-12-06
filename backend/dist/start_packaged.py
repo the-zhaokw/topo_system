@@ -43,6 +43,8 @@ def start_backend(port):
     models_path = os.path.join(pyinstaller_path, 'models')
     services_path = os.path.join(pyinstaller_path, 'services')
 
+    if pyinstaller_path not in sys.path:
+        sys.path.insert(0, pyinstaller_path)
     if api_path not in sys.path:
         sys.path.insert(0, api_path)
     if models_path not in sys.path:

@@ -373,6 +373,37 @@
       </template>
     </el-dialog>
 
+    <!-- 调整单条用户排班 -->
+    <el-dialog v-model="userScheduleEditVisible" title="调整排班" width="520px" class="custom-dialog">
+      <el-form :model="userScheduleEditForm" :rules="userScheduleEditRules" ref="userScheduleEditFormRef" label-width="90px">
+        <el-form-item label="员工" prop="user_id">
+          <el-select v-model="userScheduleEditForm.user_id" placeholder="选择员工" style="width:100%">
+            <el-option v-for="user in users" :key="user.id" :label="user.username" :value="user.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="班次" prop="shift_id">
+          <el-select v-model="userScheduleEditForm.shift_id" placeholder="选择班次" style="width:100%">
+            <el-option v-for="shift in shifts" :key="shift.id" :label="shift.name" :value="shift.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="生效范围" prop="date_range">
+          <el-date-picker
+            v-model="userScheduleEditForm.date_range"
+            type="daterange"
+            range-separator="至"
+            start-placeholder="开始日期"
+            end-placeholder="结束日期"
+            value-format="YYYY-MM-DD"
+            style="width:100%"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="userScheduleEditVisible = false">取消</el-button>
+        <el-button type="primary" :loading="scheduleSaving" @click="handleSaveUserSchedule">保存</el-button>
+      </template>
+    </el-dialog>
+
     <!-- 班次应用对话框（按班次为多用户排班） -->
     <el-dialog
       v-model="applyDialogVisible"
@@ -910,6 +941,17 @@ const batchRules = {
   date_range: [{ required: true, message: '请选择日期范围', trigger: 'change' }]
 }
 
+// 单条排班调整
+const userScheduleEditVisible = ref(false)
+const userScheduleEditFormRef = ref()
+const scheduleSaving = ref(false)
+const editingUserSchedule = ref(null)
+const userScheduleEditForm = ref({ user_id: null, shift_id: null, date_range: [] })
+const userScheduleEditRules = {
+  user_id: [{ required: true, message: '请选择员工', trigger: 'change' }],
+  shift_id: [{ required: true, message: '请选择班次', trigger: 'change' }]
+}
+
 // 获取班次列表
 const fetchShifts = async () => {
   loading.value = true
@@ -985,7 +1027,11 @@ const fetchUserSchedules = async () => {
     const data = await response.json()
     
     if (response.ok) {
-      userSchedules.value = data
+      userSchedules.value = (data || []).map(item => ({
+        ...item,
+        date: item.effective_date ? String(item.effective_date).slice(0, 10) : scheduleDate.value,
+        is_working_day: !!item.shift
+      }))
     } else {
       ElMessage.error(data.message || '获取排班安排失败')
     }
@@ -1215,8 +1261,51 @@ const handleBatchSave = async () => {
 
 // 用户排班操作
 const handleEditUserSchedule = (schedule) => {
-  // 实现编辑用户排班逻辑
-  ElMessage.info('编辑用户排班功能待实现')
+  editingUserSchedule.value = schedule
+  userScheduleEditForm.value = {
+    user_id: schedule.user_id || schedule.user?.id || null,
+    shift_id: schedule.shift_id || schedule.shift?.id || null,
+    date_range: [
+      schedule.effective_date ? String(schedule.effective_date).slice(0, 10) : scheduleDate.value,
+      schedule.expire_date ? String(schedule.expire_date).slice(0, 10) : ''
+    ]
+  }
+  userScheduleEditVisible.value = true
+}
+
+const handleSaveUserSchedule = async () => {
+  if (!userScheduleEditFormRef.value || !editingUserSchedule.value) return
+  try {
+    await userScheduleEditFormRef.value.validate()
+  } catch (error) {
+    return
+  }
+
+  scheduleSaving.value = true
+  try {
+    const token = localStorage.getItem('token')
+    const response = await fetch(`/api/attendance/user-shifts/${editingUserSchedule.value.id}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': token ? `Bearer ${token}` : ''
+      },
+      body: JSON.stringify(userScheduleEditForm.value)
+    })
+    const data = await response.json()
+    const payload = data?.data || data
+    if (response.ok) {
+      ElMessage.success('排班已更新')
+      userScheduleEditVisible.value = false
+      fetchUserSchedules()
+    } else {
+      ElMessage.error(payload?.error || payload?.message || '排班更新失败')
+    }
+  } catch (error) {
+    ElMessage.error('网络错误')
+  } finally {
+    scheduleSaving.value = false
+  }
 }
 
 const handleDeleteUserSchedule = async (schedule) => {

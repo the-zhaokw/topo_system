@@ -7,19 +7,43 @@ import secrets
 from datetime import timedelta
 
 
-def _secret_from_env(name, min_length=32):
-    """从环境变量读取密钥；未配置时生成随机密钥（进程重启后失效，避免硬编码弱密钥）。"""
+def get_or_create_secret(name, min_length=32):
+    """优先读取环境变量；否则使用 instance 目录下的持久化密钥文件。
+
+    环境变量 > 持久化文件 > 首次生成的随机密钥。
+    这样既避免硬编码弱密钥，又不会因为进程重启导致已签发的 JWT 全部失效。
+    """
     value = os.environ.get(name)
     if value and len(value) >= min_length:
         return value
-    return secrets.token_urlsafe(48)
+
+    instance_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'instance'))
+    secret_path = os.path.join(instance_dir, f'.{name.lower()}.key')
+    try:
+        os.makedirs(instance_dir, exist_ok=True)
+        if os.path.exists(secret_path):
+            with open(secret_path, 'r', encoding='utf-8') as f:
+                stored = f.read().strip()
+            if len(stored) >= min_length:
+                return stored
+
+        secret = secrets.token_urlsafe(48)
+        with open(secret_path, 'w', encoding='utf-8') as f:
+            f.write(secret)
+        try:
+            os.chmod(secret_path, 0o600)
+        except OSError:
+            pass
+        return secret
+    except OSError:
+        return secrets.token_urlsafe(48)
 
 
 class Config:
     """应用配置类"""
     
     # 基础配置
-    SECRET_KEY = _secret_from_env('SECRET_KEY')
+    SECRET_KEY = get_or_create_secret('SECRET_KEY')
     
     # 数据库配置
     _db_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'instance', 'topo_system.db')
@@ -27,7 +51,7 @@ class Config:
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     
     # JWT配置（禁止硬编码默认密钥，避免攻击者伪造任意用户 token）
-    JWT_SECRET_KEY = _secret_from_env('JWT_SECRET_KEY')
+    JWT_SECRET_KEY = get_or_create_secret('JWT_SECRET_KEY')
     # access token 缩短为 2 小时，配合 refresh token（7 天）无感续期
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(hours=2)
     JWT_REFRESH_TOKEN_EXPIRES = timedelta(days=7)

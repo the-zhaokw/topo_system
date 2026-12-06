@@ -654,27 +654,11 @@ def get_articles():
         if is_pinned:
             query = query.filter_by(is_pinned=True)
         
-        # 筛选收藏的文章
+        # 筛选收藏的文章：使用 SQL 子查询，避免先取出全部收藏 ID
         if favorites:
             current_user_id = get_jwt_identity()
-            logger.info(f"筛选收藏文章，用户 ID: {current_user_id}")
-            favorite_article_ids = db.session.query(KnowledgeFavorite.article_id).filter_by(user_id=current_user_id).all()
-            favorite_article_ids = [item[0] for item in favorite_article_ids]
-            logger.info(f"用户收藏的文章 ID 列表：{favorite_article_ids}")
-            if favorite_article_ids:
-                query = query.filter(KnowledgeArticle.id.in_(favorite_article_ids))
-            else:
-                # 如果没有收藏任何文章，返回空结果
-                logger.info("用户没有收藏任何文章，返回空结果")
-                return jsonify({
-                    'success': True,
-                    'data': {
-                        'articles': [],
-                        'total': 0,
-                        'page': page,
-                        'per_page': per_page
-                    }
-                })
+            favorite_article_ids = db.session.query(KnowledgeFavorite.article_id).filter_by(user_id=current_user_id)
+            query = query.filter(KnowledgeArticle.id.in_(favorite_article_ids))
 
         if sort_by == 'newest':
             query = query.order_by(KnowledgeArticle.is_pinned.desc(), KnowledgeArticle.updated_at.desc())

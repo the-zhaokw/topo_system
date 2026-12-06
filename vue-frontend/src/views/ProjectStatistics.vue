@@ -159,7 +159,7 @@
 </template>
 
 <script>
-import { ref, reactive, onMounted, nextTick } from 'vue'
+import { ref, reactive, onMounted, onUnmounted, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Refresh, PieChart, FolderOpened, Folder, List, WarningFilled, Document, Warning, TrendCharts } from '@element-plus/icons-vue'
 import * as echarts from 'echarts'
@@ -462,14 +462,22 @@ export default {
       ElMessage.success('数据已刷新')
     }
 
+    const handleResize = () => {
+      bugChartInstance?.resize()
+      taskChartInstance?.resize()
+      trendChartInstance?.resize()
+    }
+
     onMounted(() => {
       loadData()
-      
-      window.addEventListener('resize', () => {
-        bugChartInstance?.resize()
-        taskChartInstance?.resize()
-        trendChartInstance?.resize()
-      })
+      window.addEventListener('resize', handleResize)
+    })
+
+    onUnmounted(() => {
+      window.removeEventListener('resize', handleResize)
+      bugChartInstance?.dispose()
+      taskChartInstance?.dispose()
+      trendChartInstance?.dispose()
     })
 
     return {

@@ -255,7 +255,7 @@
 </template>
 
 <script>
-import { ref, reactive, computed, onMounted, nextTick } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import * as echarts from 'echarts'
 import bugStatisticsService from '@/services/bugStatisticsService'
@@ -412,6 +412,11 @@ export default {
         }
       })
     }
+
+    onUnmounted(() => {
+      chartInstances.value.forEach(instance => instance.dispose())
+      chartInstances.value = []
+    })
     
     // 导出报表
     const exportReport = async () => {

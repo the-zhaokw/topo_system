@@ -12,6 +12,38 @@ from datetime import datetime
 search_bp = Blueprint('search', __name__, url_prefix='/search')
 search_api = Api(search_bp)
 
+import json
+import os
+import time
+import threading
+
+_HISTORY_LOCK = threading.Lock()
+_HISTORY_FILE = os.path.abspath(os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    'instance', 'search_history.json'
+))
+
+
+def _load_search_history():
+    try:
+        with open(_HISTORY_FILE, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            return data
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def _save_search_history(data):
+    os.makedirs(os.path.dirname(_HISTORY_FILE), exist_ok=True)
+    with open(_HISTORY_FILE, 'w', encoding='utf-8') as f:
+        json.dump(data, f, ensure_ascii=False)
+    try:
+        os.chmod(_HISTORY_FILE, 0o600)
+    except OSError:
+        pass
+
 class GlobalSearchResource(Resource):
     """全局搜索 API"""
     
@@ -32,12 +64,19 @@ class GlobalSearchResource(Resource):
                 'message': '搜索关键词不能为空',
                 'error': '搜索关键词不能为空'
             }, 400
-        
+        if len(keyword) > 100:
+            return {
+                'success': False,
+                'message': '搜索关键词不能超过100个字符',
+                'error': '搜索关键词不能超过100个字符'
+            }, 400
+
         if not types:
             types = ['bug', 'project', 'user', 'task']
-        
+
+        # 每类最多取到当前页所需数量，避免固定取 10 条却返回错误分页
+        per_type_limit = min(page * per_page, 100)
         results = []
-        total = 0
         
         # 搜索 Bugs
         if 'bug' in types:
@@ -48,7 +87,7 @@ class GlobalSearchResource(Resource):
                     Bug.status.ilike(f'%{keyword}%')
                 )
             )
-            bugs = bug_query.limit(10).all()
+            bugs = bug_query.limit(per_type_limit).all()
             for bug in bugs:
                 results.append({
                     'type': 'bug',
@@ -61,7 +100,6 @@ class GlobalSearchResource(Resource):
                     'url': f'/bugs/{bug.id}',
                     'created_at': bug.created_at.isoformat() if bug.created_at else None
                 })
-            total += bug_query.count()
         
         # 搜索 Projects
         if 'project' in types:
@@ -72,7 +110,7 @@ class GlobalSearchResource(Resource):
                     Project.description.ilike(f'%{keyword}%')
                 )
             )
-            projects = project_query.limit(10).all()
+            projects = project_query.limit(per_type_limit).all()
             for project in projects:
                 results.append({
                     'type': 'project',
@@ -84,7 +122,6 @@ class GlobalSearchResource(Resource):
                     'url': f'/projects/{project.id}',
                     'created_at': project.created_at.isoformat() if project.created_at else None
                 })
-            total += project_query.count()
         
         # 搜索 Users
         if 'user' in types:
@@ -97,7 +134,7 @@ class GlobalSearchResource(Resource):
                     User.department.ilike(f'%{keyword}%')
                 )
             )
-            users = user_query.limit(10).all()
+            users = user_query.limit(per_type_limit).all()
             for user in users:
                 results.append({
                     'type': 'user',
@@ -110,7 +147,6 @@ class GlobalSearchResource(Resource):
                     'url': f'/users/{user.id}',
                     'avatar': user.avatar
                 })
-            total += user_query.count()
         
         # 搜索 Materials
         if 'material' in types:
@@ -122,7 +158,7 @@ class GlobalSearchResource(Resource):
                         Material.spec.ilike(f'%{keyword}%')
                     )
                 )
-                materials = material_query.limit(10).all()
+                materials = material_query.limit(per_type_limit).all()
                 for material in materials:
                     results.append({
                         'type': 'material',
@@ -134,7 +170,6 @@ class GlobalSearchResource(Resource):
                         'url': f'/materials/{material.id}',
                         'created_at': material.created_at.isoformat() if material.created_at else None
                     })
-                total += material_query.count()
             except:
                 pass  # Material 模型字段可能不同
         
@@ -149,7 +184,7 @@ class GlobalSearchResource(Resource):
                         Contract.party_b_name.ilike(f'%{keyword}%')
                     )
                 )
-                contracts = contract_query.limit(10).all()
+                contracts = contract_query.limit(per_type_limit).all()
                 for contract in contracts:
                     results.append({
                         'type': 'contract',
@@ -161,7 +196,6 @@ class GlobalSearchResource(Resource):
                         'url': f'/contracts/{contract.id}',
                         'created_at': contract.created_at.isoformat() if contract.created_at else None
                     })
-                total += contract_query.count()
             except:
                 pass
         
@@ -179,14 +213,15 @@ class GlobalSearchResource(Resource):
         end = start + per_page
         paginated_results = results[start:end]
         
+        total = len(results)
         return {
             'keyword': keyword,
             'types': types,
             'results': paginated_results,
-            'total': len(results),
+            'total': total,
             'page': page,
             'per_page': per_page,
-            'pages': (len(results) + per_page - 1) // per_page
+            'pages': (total + per_page - 1) // per_page
         }
 
 class SearchSuggestionsResource(Resource):
@@ -200,8 +235,9 @@ class SearchSuggestionsResource(Resource):
         
         keyword = request.args.get('q', '').strip()
         limit = request.args.get('limit', 10, type=int)
-        
-        if not keyword or len(keyword) < 2:
+        limit = max(1, min(limit or 10, 20))
+
+        if not keyword or len(keyword) < 2 or len(keyword) > 50:
             return {'suggestions': []}
         
         suggestions = []
@@ -255,15 +291,30 @@ class SearchHistoryResource(Resource):
     method_decorators = {'get': [jwt_required()], 'post': [jwt_required()]}
     
     def get(self):
-        """获取当前用户的搜索历史"""
-        # 实际项目中应该存储在数据库或 Redis
-        # 这里返回空列表作为占位
-        return {'history': []}
-    
+        """获取当前用户的搜索历史（最多 20 条）"""
+        user_id = str(get_jwt_identity())
+        with _HISTORY_LOCK:
+            history = _load_search_history().get(user_id, [])
+        return {'history': history}
+
     def post(self):
-        """保存搜索历史"""
-        # 实际项目中应该存储在数据库或 Redis
-        return {'message': '搜索历史已保存'}, 201
+        """保存搜索历史（去重，最多保留 20 条）"""
+        data = request.get_json(silent=True) or {}
+        keyword = str(data.get('keyword') or '').strip()
+        if not keyword:
+            return {'error': '关键词不能为空'}, 400
+        if len(keyword) > 100:
+            keyword = keyword[:100]
+
+        user_id = str(get_jwt_identity())
+        item = {'keyword': keyword, 'created_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}
+        with _HISTORY_LOCK:
+            all_history = _load_search_history()
+            user_history = [h for h in all_history.get(user_id, []) if h.get('keyword') != keyword]
+            user_history.insert(0, item)
+            all_history[user_id] = user_history[:20]
+            _save_search_history(all_history)
+        return {'message': '搜索历史已保存', 'history': user_history[:20]}, 201
 
 # 注册路由
 search_api.add_resource(GlobalSearchResource, '/')

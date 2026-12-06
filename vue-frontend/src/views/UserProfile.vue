@@ -372,7 +372,7 @@ const avatarUrl = computed(() => {
     return profileForm.avatar
   }
   // 拼接完整的API基础URL
-  const baseURL = import.meta.env.PROD ? 'http://localhost:5000' : ''
+  const baseURL = import.meta.env.VITE_API_BASE_URL || ''
   return `${baseURL}${profileForm.avatar}`
 })
 

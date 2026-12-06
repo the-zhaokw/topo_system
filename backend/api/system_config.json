@@ -1,13 +1,13 @@
 {
   "mail_server": {
-    "enabled": true,
+    "enabled": false,
     "host": "smtp.163.com",
     "port": 465,
     "use_tls": false,
     "use_ssl": true,
-    "username": "zhaokangwei0123@163.com",
-    "password": "WZdJ4KxFnAAAjGsB",
-    "from_address": "zhaokangwei0123@163.com",
+    "username": "",
+    "password": "",
+    "from_address": "",
     "from_name": "TOPO系统",
     "max_daily_limit": 80,
     "max_hourly_limit": 30,
