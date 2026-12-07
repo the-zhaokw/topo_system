@@ -580,7 +580,7 @@ const previewAttachment = async (att) => {
 // 编辑文章
 const editArticle = () => {
   // 复用知识库主页的编辑弹窗，携带 edit 参数由主页自动打开
-  router.push(`/knowledge?edit=${article.value.id}`)
+  router.push(`/knowledge/articles/${article.value.id}/edit`)
 }
 
 // 点赞

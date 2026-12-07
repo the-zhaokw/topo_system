@@ -52,13 +52,15 @@
         <el-row :gutter="20">
           <el-col :span="6">
             <el-form-item label="状态" prop="status">
-              <el-select v-model="form.status" placeholder="请选择状态">
-                <el-option label="新建" value="open" />
-                <el-option label="进行中" value="in_progress" />
-                <el-option label="已解决" value="resolved" />
-                <el-option label="已关闭" value="closed" />
-                <el-option label="已重开" value="reopened" />
+              <el-select v-model="form.status" placeholder="请选择状态" disabled>
+                <el-option
+                  v-for="option in STATUS_OPTIONS"
+                  :key="option.value"
+                  :label="option.label"
+                  :value="option.value"
+                />
               </el-select>
+              <div class="form-tip">状态由缺陷流转操作统一推进</div>
             </el-form-item>
           </el-col>
           
@@ -427,6 +429,7 @@ import { useUserStore } from '@/stores/user'
 import api, { apiService } from '@/services/api'
 import { Plus, Document } from '@element-plus/icons-vue'
 import RichTextEditor from '@/components/common/RichTextEditor.vue'
+import { STATUS_OPTIONS } from '@/constants/bugStatus'
 
 const route = useRoute()
 const router = useRouter()
@@ -929,7 +932,6 @@ const submitForm = async () => {
       customer_mr_number: formData.customer_mr_number || '',
       reproduce_frequency: formData.reproduce_frequency || 'always',
 
-      status: formData.status,
       deadline: formData.due_date || null,
 
       reproduce_steps: formData.steps_to_reproduce || '',
@@ -950,6 +952,7 @@ const submitForm = async () => {
       await bugStore.updateBug(route.params.id, apiData)
       ElMessage.success('Bug更新成功')
     } else {
+      apiData.status = formData.status || 'new'
       await bugStore.createBug(apiData)
       ElMessage.success('Bug创建成功')
     }
@@ -1021,6 +1024,13 @@ watch(() => form.project_id, async (newProjectId, oldProjectId) => {
 <style scoped>
 .bug-form {
   padding: 0;
+}
+
+.form-tip {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #909399;
+  line-height: 1.4;
 }
 
 .bug-form-header {

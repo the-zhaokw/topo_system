@@ -145,7 +145,7 @@ def get_users():
         )
     
     # 分页查询
-    pagination = query.order_by(User.id.desc()).paginate(
+    pagination = query.order_by(User.id.asc()).paginate(
         page=page, per_page=per_page, error_out=False
     )
     

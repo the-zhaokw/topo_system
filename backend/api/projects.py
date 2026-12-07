@@ -4,6 +4,7 @@ from utils.time_utils import now_china
 from utils.api_response import clamp_pagination, pagination_meta, success_response, error_response
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from sqlalchemy.orm import joinedload
+from sqlalchemy import or_
 import logging
 from functools import wraps
 from logging_config import get_log_manager
@@ -174,22 +175,34 @@ def get_projects():
     search = request.args.get('search', '').strip()
     only_my = request.args.get('only_my', type=bool, default=False)
     user_id = request.args.get('user_id', type=int)
-    
+
+    # 非管理员不允许查询其他用户的项目，防止通过 user_id 越权枚举
+    if user_id and not _is_project_admin(current_user):
+        user_id = int(current_user_id)
+
     # 构建查询 - 使用 joinedload 避免 N+1 查询
     if user_id:
         query = db.session.query(Project).options(
             joinedload(Project.members).joinedload(ProjectMember.user)
-        ).join(ProjectMember).filter(ProjectMember.user_id == user_id)
+        ).outerjoin(ProjectMember).filter(or_(
+            ProjectMember.user_id == user_id,
+            Project.owner_id == user_id,
+            Project.manager_id == user_id
+        )).distinct()
     elif _is_project_admin(current_user):
         # 管理员可以查看所有项目
         query = db.session.query(Project).options(
             joinedload(Project.members).joinedload(ProjectMember.user)
         )
     else:
-        # 普通用户只能查看自己参与的项目
+        # 普通用户只能查看自己参与、负责或管理的项目
         query = db.session.query(Project).options(
             joinedload(Project.members).joinedload(ProjectMember.user)
-        ).join(ProjectMember).filter(ProjectMember.user_id == current_user_id)
+        ).outerjoin(ProjectMember).filter(or_(
+            ProjectMember.user_id == current_user_id,
+            Project.owner_id == current_user_id,
+            Project.manager_id == current_user_id
+        )).distinct()
     
     # 如果只看我创建的项目
     if only_my:
@@ -287,7 +300,7 @@ def get_projects():
             'contract_value': project.contract_value,
             'estimated_hours': project.estimated_hours,
             'actual_hours': project.actual_hours,
-            'team_size': project.team_size,
+            'team_size': member_count,
             'tags': project.tags,
             'milestones': project.milestones,
             'versions': project.versions
@@ -421,7 +434,7 @@ def get_project(project_id):
         'contract_value': project.contract_value,
         'estimated_hours': project.estimated_hours,
         'actual_hours': project.actual_hours,
-        'team_size': project.team_size,
+        'team_size': len(members_data),
         'tags': project.tags,
         'milestones': project.milestones,
         'versions': project.versions,
@@ -494,10 +507,7 @@ def create_project():
         logger.error(f"创建项目请求日志记录失败: {str(e)}")
     
     if not data:
-        log_manager.log_error(
-            error_type='create_project_validation_error',
-            message="请求数据不能为空"
-        )
+        log_manager.log_error(message="请求数据不能为空")
         return jsonify({
             'success': False,
             'error': '请求数据不能为空',
@@ -553,7 +563,6 @@ def create_project():
             valid_qualities = ['Excellent', 'Good', 'Fair', 'Poor']
             if data['quality'] not in valid_qualities:
                 log_manager.log_error(
-                    error_type='create_project_validation_error',
                     message=f"无效的质量值: {data['quality']}"
                 )
                 return jsonify({'error': f'无效的质量值，可选值: {valid_qualities}'}), 400
@@ -562,17 +571,13 @@ def create_project():
             valid_risks = ['Low', 'Medium', 'High']
             if data['risk'] not in valid_risks:
                 log_manager.log_error(
-                    error_type='create_project_validation_error',
                     message=f"无效的风险值: {data['risk']}"
                 )
                 return jsonify({'error': f'无效的风险值，可选值: {valid_risks}'}), 400
         
         progress = data.get('progress', 0)
         if progress < 0 or progress > 100:
-            log_manager.log_error(
-                error_type='create_project_validation_error',
-                message=f"进度值超出范围: {progress}"
-            )
+            log_manager.log_error(message=f"进度值超出范围: {progress}")
             return jsonify({'error': '进度值必须在0-100之间'}), 400
         
         cost = data.get('cost')
@@ -580,7 +585,6 @@ def create_project():
             valid_cost_values = ['normal', 'over', 'under']
             if cost not in valid_cost_values:
                 log_manager.log_error(
-                    error_type='create_project_validation_error',
                     message=f"无效的费用状态: {cost}"
                 )
                 return jsonify({'error': f'无效的费用状态，可选值: {valid_cost_values}'}), 400
@@ -685,10 +689,10 @@ def create_project():
     except Exception as e:
         db.session.rollback()
         log_manager.log_error(
-            error_type='create_project_database_error',
-            message=f"创建项目失败: {str(e)}"
+            message=f"创建项目失败: {str(e)}",
+            exception=e
         )
-        return jsonify({'error': f'创建项目失败: {str(e)}'}), 500
+        return jsonify({'error': '创建项目失败', 'code': 'PROJECT_CREATE_FAILED'}), 500
 
 # 更新项目信息
 @projects_bp.route('/<int:project_id>', methods=['PUT'])
@@ -739,10 +743,9 @@ def update_project(project_id):
     project = db.session.query(Project).get(project_id)
     if not project:
         log_manager.log_error(
-            error_type='update_project_failed',
             message='项目不存在',
-            user_id=current_user_id,
-            details={'project_id': project_id}
+            request_info={'project_id': project_id},
+            user_info={'user_id': current_user_id}
         )
         return jsonify({'error': '项目不存在'}), 404
     

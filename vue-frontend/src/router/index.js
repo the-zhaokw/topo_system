@@ -745,6 +745,18 @@ const routes = [
     meta: { requiresAuth: true }
   },
   {
+    path: '/knowledge/articles/new',
+    name: 'KnowledgeArticleCreate',
+    component: () => import('@/views/KnowledgeArticleEdit.vue'),
+    meta: { requiresAuth: true }
+  },
+  {
+    path: '/knowledge/articles/:id/edit',
+    name: 'KnowledgeArticleEdit',
+    component: () => import('@/views/KnowledgeArticleEdit.vue'),
+    meta: { requiresAuth: true }
+  },
+  {
     path: '/knowledge/articles/:id',
     name: 'KnowledgeArticleDetail',
     component: () => import('@/views/KnowledgeArticleDetail.vue'),

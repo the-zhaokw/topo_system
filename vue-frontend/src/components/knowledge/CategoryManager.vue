@@ -5,7 +5,7 @@
       <el-tree-select
         v-model="selectedCategory"
         :data="categories"
-        :props="{ label: 'name', value: 'id', children: 'children' }"
+        :props="{ label: 'name', value: 'id', children: 'children', disabled: (data) => !!(data.children && data.children.length) }"
         placeholder="选择分类"
         check-strictly
         clearable

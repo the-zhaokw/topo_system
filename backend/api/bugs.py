@@ -10,6 +10,17 @@ from flask import Blueprint, request, jsonify, send_file, make_response
 from datetime import datetime
 from utils.time_utils import now_china
 from utils.api_response import clamp_pagination, pagination_meta
+from utils.bug_workflow import (
+    STATUS_PERMISSION_CODES,
+    apply_status_transition,
+    can_perform_status_transition,
+    get_action_for_status,
+    get_allowed_transitions,
+    get_permission_for_status,
+    get_status_label,
+    normalize_status,
+    validate_transition,
+)
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from logging_decorators import log_api_call, log_business_operation
 from functools import wraps
@@ -21,6 +32,7 @@ from utils.permission_unified import (
     require_any as _require_any,
     require_admin as _require_admin,
     check_perm as _check_perm,
+    check_any as _check_any,
     check_module as _check_module,
     filter_query_by_perm as _filter_query_by_perm,
     is_system_admin as _is_system_admin,
@@ -39,6 +51,27 @@ def require_bug_permission(perm_code):
                 return jsonify({'error': '用户不存在'}), 404
             if not _check_perm(user, perm_code):
                 return jsonify({'error': '权限不足', 'code': 'PERMISSION_DENIED', 'required_permission': perm_code}), 403
+            return f(*args, **kwargs)
+        return wrapper
+    return decorator
+
+
+def require_bug_status_permission():
+    """状态流转总入口：拥有任一缺陷流转权限即可进入，具体动作再按目标状态校验。"""
+    def decorator(f):
+        @wraps(f)
+        @jwt_required()
+        def wrapper(*args, **kwargs):
+            current_user_id = get_jwt_identity()
+            user = _app_db.session.query(_AppUser).get(int(current_user_id))
+            if not user:
+                return jsonify({'error': '用户不存在'}), 404
+            if not _check_any(user, STATUS_PERMISSION_CODES):
+                return jsonify({
+                    'error': '权限不足',
+                    'code': 'PERMISSION_DENIED',
+                    'required_any_permission': list(STATUS_PERMISSION_CODES)
+                }), 403
             return f(*args, **kwargs)
         return wrapper
     return decorator
@@ -65,6 +98,59 @@ def get_models():
     """延迟获取数据库模型"""
     from enhanced_app import User, Project, ProjectMember, BugStatus, Severity, Priority, Bug, Comment, Attachment, Activity, send_mention_notifications
     return User, Project, ProjectMember, BugStatus, Severity, Priority, Bug, Comment, Attachment, Activity, send_mention_notifications
+
+
+def get_audit_log_model():
+    """延迟获取审计日志模型，避免模块级循环导入。"""
+    from enhanced_app import AuditLog
+    return AuditLog
+
+
+def record_status_change(bug, old_status, new_status, current_user_id, current_user=None):
+    """记录状态变更审计并发送站内通知；失败不影响主流程。"""
+    logger = logging.getLogger(__name__)
+    db = get_db()
+    AuditLog = get_audit_log_model()
+    details = f"Bug状态变更: {old_status} -> {new_status}, 标题: {bug.title}"
+
+    try:
+        db.session.add(AuditLog(
+            user_id=int(current_user_id),
+            action=get_action_for_status(new_status),
+            resource_type='bug',
+            resource_id=bug.id,
+            details=details,
+            ip_address=request.remote_addr if request else None,
+            user_agent=request.headers.get('User-Agent') if request else None
+        ))
+        db.session.commit()
+    except Exception as audit_error:
+        db.session.rollback()
+        logger.warning(f"Bug状态审计写入失败，已跳过: {audit_error}")
+
+    recipients = []
+    if new_status in ('assigned', 'in_progress', 'fixed', 'reopened') and bug.assigned_to:
+        recipients.append(bug.assigned_to)
+    if new_status in ('resolved', 'verified', 'closed') and bug.reported_by:
+        recipients.append(bug.reported_by)
+    if new_status == 'verified' and bug.resolved_by:
+        recipients.append(bug.resolved_by)
+
+    actor_name = current_user.username if current_user else '系统'
+    label = get_status_label(new_status)
+    for recipient_id in sorted(set(int(value) for value in recipients if value)):
+        if recipient_id == int(current_user_id):
+            continue
+        try:
+            get_create_notification()(
+                user_id=recipient_id,
+                notification_type=f'bug_{new_status}',
+                title=f'Bug状态变更: #{bug.id} {label}',
+                content=f'Bug #{bug.id} "{bug.title}" 已被 {actor_name} 变更为「{label}」。',
+                related_bug_id=bug.id
+            )
+        except Exception as notify_error:
+            logger.warning(f"Bug状态通知发送失败，已跳过: {notify_error}")
 
 def parse_mentions(content):
     """解析评论内容中的@提及用户，返回用户名列表"""
@@ -384,14 +470,8 @@ def create_bug():
         if not member:
             return jsonify({'success': False, 'message': '无权在此项目中创建缺陷', 'data': None}), 403
     
-    # 处理状态
+    # 新建缺陷只能从「新建」状态开始，后续状态必须通过流转接口推进
     status = BugStatus.NEW.value
-    if 'status' in data and data['status']:
-        status_value = data['status'].lower()
-        valid_statuses = [s.value for s in BugStatus]
-        if status_value not in valid_statuses:
-            return jsonify({'success': False, 'message': f'无效的状态值，可选值: {valid_statuses}', 'data': None}), 400
-        status = status_value
     
     # 处理优先级
     priority = Priority.MEDIUM.value
@@ -782,6 +862,13 @@ def update_bug(bug_id):
         is_reporter = bool(bug.reported_by) and int(bug.reported_by) == int(current_user_id)
         if not member and not is_reporter:
             return jsonify({'success': False, 'message': '无权更新此缺陷', 'data': None}), 403
+
+    if data.get('status') and normalize_status(data['status']) != normalize_status(bug.status):
+        return jsonify({
+            'success': False,
+            'message': '状态需通过 /status 或 /transition 接口流转',
+            'data': None
+        }), 400
     
     updateable_fields = [
         'title', 'description', 'priority', 'severity', 'version', 
@@ -1053,7 +1140,7 @@ def update_bug(bug_id):
 # 更新缺陷状态
 @bugs_bp.route('/<int:bug_id>/status', methods=['PUT'])
 @jwt_required()
-@require_bug_permission('bug:update_status')
+@require_bug_status_permission()
 def update_bug_status(bug_id):
     """更新缺陷状态"""
     logger = logging.getLogger(__name__)
@@ -1073,43 +1160,51 @@ def update_bug_status(bug_id):
         return jsonify({'success': False, 'message': '缺陷不存在', 'data': None}), 404
     
     current_user = User.query.get(current_user_id)
-    if current_user.role != 'admin':
+    if not current_user:
+        return jsonify({'success': False, 'message': '当前用户不存在', 'data': None}), 401
+    if not _is_system_admin(current_user):
         member = ProjectMember.query.filter_by(
             project_id=bug.project_id,
             user_id=current_user_id
         ).first()
-        if not member:
-            is_resolver = bug.resolved_by == current_user_id
-            is_reporter = bug.reported_by == current_user_id
-            if not is_resolver and not is_reporter:
-                return jsonify({'success': False, 'message': '无权更新此缺陷状态', 'data': None}), 403
+        is_resolver = bool(bug.resolved_by) and int(bug.resolved_by) == int(current_user_id)
+        is_reporter = bool(bug.reported_by) and int(bug.reported_by) == int(current_user_id)
+        if not member and not is_resolver and not is_reporter:
+            return jsonify({'success': False, 'message': '无权更新此缺陷状态', 'data': None}), 403
 
-    old_status = str(bug.status) if bug.status else ''
-    new_status_value = data['status']
+    old_status = normalize_status(bug.status)
+    new_status_value = normalize_status(data['status'])
     
     valid_statuses = [status.value for status in BugStatus]
     if new_status_value not in valid_statuses:
         return jsonify({'success': False, 'message': f'无效的状态值，可选值: {valid_statuses}', 'data': None}), 400
+
+    if old_status == new_status_value:
+        return jsonify({
+            'success': True,
+            'message': '状态未变更',
+            'data': {'bug': bug.to_dict(), 'changed': False}
+        }), 200
+
+    if not can_perform_status_transition(new_status_value, lambda code: _check_perm(current_user, code)):
+        return jsonify({
+            'success': False,
+            'message': f'无权变更为「{get_status_label(new_status_value)}」',
+            'data': None,
+            'required_permission': get_permission_for_status(new_status_value)
+        }), 403
     
-    bug.status = new_status_value.lower()
-    bug.updated_at = now_china()
-    
-    if new_status_value == 'resolved':
-        bug.resolved_at = now_china()
-        bug.resolved_by = int(current_user_id)
-    elif new_status_value == 'closed':
-        bug.closed_at = now_china()
-    elif new_status_value == 'reopened':
-        bug.reopened_count = (bug.reopened_count or 0) + 1
-        # 重打开时清理上一生命周期的解决/关闭/验证数据
-        bug.resolved_at = None
-        bug.resolved_by = None
-        bug.closed_at = None
-        bug.verified_at = None
-        bug.verified_by = None
+    transition_data = dict(data)
+    transition_data['assigned_to'] = data.get('assigned_to') or bug.assigned_to
+    allowed, transition_error = validate_transition(old_status, new_status_value, transition_data)
+    if not allowed:
+        return jsonify({'success': False, 'message': transition_error, 'data': None}), 400
+
+    old_status = apply_status_transition(bug, new_status_value, current_user_id, transition_data)
     
     try:
         db.session.commit()
+        record_status_change(bug, old_status, new_status_value, current_user_id, current_user)
         
         # 如果状态变为resolved，发送邮件通知报告人
         if new_status_value == 'resolved' and old_status != 'resolved':
@@ -1171,12 +1266,7 @@ def update_bug_status(bug_id):
         field_changes_json = json.dumps(field_changes, ensure_ascii=False)
 
         # 根据目标状态细分操作类型: 解决/关闭/重新打开
-        status_action_map = {
-            'resolved': 'resolve_bug',
-            'closed': 'close_bug',
-            'reopened': 'reopen_bug'
-        }
-        status_action = status_action_map.get(new_status_value.lower(), 'update_bug')
+        status_action = get_action_for_status(new_status_value)
 
         activity = Activity(
             action=status_action,
@@ -1198,9 +1288,55 @@ def update_bug_status(bug_id):
         db.session.rollback()
         return jsonify({'success': False, 'message': f'更新状态失败: {str(e)}', 'data': None}), 500
 
+# 获取缺陷当前可用的状态流转
+@bugs_bp.route('/<int:bug_id>/transitions', methods=['GET'])
+@jwt_required()
+@require_bug_status_permission()
+def get_bug_transitions(bug_id):
+    """返回当前缺陷可执行的流转动作，供前端动态生成按钮。"""
+    User, Project, ProjectMember, BugStatus, Severity, Priority, Bug, Comment, Attachment, Activity, send_mention_notifications = get_models()
+    current_user_id = get_jwt_identity()
+
+    bug = Bug.query.get(bug_id)
+    if not bug:
+        return jsonify({'success': False, 'message': '缺陷不存在', 'data': None}), 404
+
+    current_user = User.query.get(current_user_id)
+    if not current_user:
+        return jsonify({'success': False, 'message': '当前用户不存在', 'data': None}), 401
+
+    if not _is_system_admin(current_user):
+        member = ProjectMember.query.filter_by(
+            project_id=bug.project_id,
+            user_id=current_user_id
+        ).first()
+        is_resolver = bool(bug.resolved_by) and int(bug.resolved_by) == int(current_user_id)
+        is_reporter = bool(bug.reported_by) and int(bug.reported_by) == int(current_user_id)
+        if not member and not is_resolver and not is_reporter:
+            return jsonify({'success': False, 'message': '无权操作此缺陷', 'data': None}), 403
+
+    status = normalize_status(bug.status)
+    allowed_transitions = [
+        transition for transition in get_allowed_transitions(status)
+        if can_perform_status_transition(
+            transition['to'],
+            lambda code: _check_perm(current_user, code)
+        )
+    ]
+    return jsonify({
+        'success': True,
+        'message': '获取状态流转成功',
+        'data': {
+            'status': status,
+            'status_label': get_status_label(status),
+            'transitions': allowed_transitions
+        }
+    }), 200
+
 # 缺陷状态转换
 @bugs_bp.route('/<int:bug_id>/transition', methods=['POST'])
 @jwt_required()
+@require_bug_status_permission()
 @log_business_operation()
 def transition_bug_status(bug_id):
     """缺陷状态转换"""
@@ -1234,7 +1370,7 @@ def transition_bug_status(bug_id):
             return jsonify({'success': False, 'message': f'查询用户信息失败: {str(query_error)}', 'data': None}), 500
         if not current_user:
             return jsonify({'success': False, 'message': '当前用户不存在', 'data': None}), 401
-        if current_user.role != 'admin':
+        if not _is_system_admin(current_user):
             member = ProjectMember.query.filter_by(
                 project_id=bug.project_id,
                 user_id=current_user_id
@@ -1245,50 +1381,48 @@ def transition_bug_status(bug_id):
                 if not is_resolver and not is_reporter:
                     return jsonify({'success': False, 'message': '无权操作此缺陷', 'data': None}), 403
         
-        old_status = str(bug.status) if bug.status else ''
-        new_status_lower = new_status.lower()
+        old_status = normalize_status(bug.status)
+        new_status_lower = normalize_status(new_status)
         
         valid_statuses = [status.value for status in BugStatus]
         if new_status_lower not in valid_statuses:
             return jsonify({'success': False, 'message': f'无效的状态值，可选值: {valid_statuses}', 'data': None}), 400
+
+        if old_status == new_status_lower:
+            return jsonify({
+                'success': True,
+                'message': '状态未变更',
+                'data': {'bug': bug.to_dict(), 'changed': False}
+            }), 200
+
+        if not can_perform_status_transition(new_status_lower, lambda code: _check_perm(current_user, code)):
+            return jsonify({
+                'success': False,
+                'message': f'无权变更为「{get_status_label(new_status_lower)}」',
+                'data': None,
+                'required_permission': get_permission_for_status(new_status_lower)
+            }), 403
         
-        bug.status = new_status_lower
-        bug.updated_at = now_china()
-        
-        if new_status_lower == 'resolved':
-            bug.resolved_at = now_china()
-            try:
-                bug.resolved_by = int(current_user_id) if current_user_id is not None else None
-            except (TypeError, ValueError):
-                bug.resolved_by = None
-            if data.get('resolution'):
-                bug.resolution = data['resolution']
-            if not bug.verifier_id:
-                bug.verifier_id = bug.reported_by
-        elif new_status_lower == 'closed':
-            bug.closed_at = now_china()
-        elif new_status_lower == 'reopened':
-            bug.reopened_count = (bug.reopened_count or 0) + 1
-            # 重打开时清理上一生命周期的解决/关闭/验证数据，确保时间线完整记录新的生命周期
-            bug.resolved_at = None
-            bug.resolved_by = None
-            bug.closed_at = None
-            bug.verified_at = None
-            bug.verified_by = None
+        transition_data = dict(data)
+        transition_data['assigned_to'] = data.get('assigned_to') or bug.assigned_to
+        allowed, transition_error = validate_transition(old_status, new_status_lower, transition_data)
+        if not allowed:
+            return jsonify({'success': False, 'message': transition_error, 'data': None}), 400
+
+        old_status = apply_status_transition(bug, new_status_lower, current_user_id, transition_data)
 
         try:
             db.session.commit()
         except Exception as commit_error:
             db.session.rollback()
             logger.error(f"状态变更commit失败: {commit_error}", exc_info=True)
-            import traceback as _tb
-            logger.error(_tb.format_exc())
             return jsonify({
                 'success': False,
-                'message': f'状态变更保存失败: {str(commit_error)}',
-                'data': None,
-                'traceback': _tb.format_exc()
+                'message': '状态变更保存失败，请稍后重试',
+                'data': None
             }), 500
+
+        record_status_change(bug, old_status, new_status_lower, current_user_id, current_user)
         
         # 如果状态变为resolved，发送邮件通知报告人
         if new_status_lower == 'resolved' and old_status != 'resolved':
@@ -1383,12 +1517,7 @@ def transition_bug_status(bug_id):
         field_changes_json = json.dumps(field_changes, ensure_ascii=False)
 
         # 根据目标状态细分操作类型: 解决/关闭/重新打开
-        status_action_map = {
-            'resolved': 'resolve_bug',
-            'closed': 'close_bug',
-            'reopened': 'reopen_bug'
-        }
-        status_action = status_action_map.get(new_status_lower, 'update_bug')
+        status_action = get_action_for_status(new_status_lower)
 
         activity = Activity(
             action=status_action,
@@ -1420,9 +1549,7 @@ def transition_bug_status(bug_id):
     except Exception as e:
         db.session.rollback()
         logger.error(f"状态转换失败: {str(e)}", exc_info=True)
-        import traceback as _tb
-        logger.error(_tb.format_exc())
-        return jsonify({'success': False, 'message': f'状态转换失败: {str(e)}', 'data': None, 'traceback': _tb.format_exc()}), 500
+        return jsonify({'success': False, 'message': '状态转换失败，请稍后重试', 'data': None}), 500
 
 # 分配缺陷
 @bugs_bp.route('/<int:bug_id>/assign', methods=['PUT'])
@@ -1581,13 +1708,6 @@ def export_bugs():
     user_cache = {u.id: u for u in User.query.all()}
     project_cache = {p.id: p for p in Project.query.all()}
     
-    # 英文枚举值到中文的映射
-    status_map = {
-        'new': '新建', 'assigned': '已分配', 'in_progress': '进行中',
-        'fixed': '已修复', 'resolved': '已解决', 'verified': '已验证',
-        'closed': '已关闭', 'reopened': '重新打开', 'rejected': '已拒绝',
-        'open': '开放'
-    }
     severity_map = {
         'trivial': '微小', 'minor': '次要', 'major': '主要',
         'low': '低', 'medium': '中', 'high': '高',
@@ -1631,7 +1751,7 @@ def export_bugs():
             'ID': bug.id,
             '标题': bug.title,
             '描述': strip_html(bug.description),
-            '状态': status_map.get(bug.status, bug.status or ''),
+            '状态': get_status_label(bug.status),
             '严重程度': severity_map.get(bug.severity, bug.severity or ''),
             '优先级': priority_map.get(bug.priority, bug.priority or ''),
             '项目': project.name if project else '',
@@ -1842,9 +1962,56 @@ def batch_update_bugs():
             'priority': Priority
         }
         
+        import json
+        current_user_id = get_jwt_identity()
+        current_user = User.query.get(current_user_id)
+        if not current_user:
+            return jsonify({'success': False, 'message': '当前用户不存在', 'data': None}), 401
+
+        def can_access_bug(bug):
+            if _is_system_admin(current_user):
+                return True
+            member = ProjectMember.query.filter_by(
+                project_id=bug.project_id,
+                user_id=current_user_id
+            ).first()
+            if member:
+                return True
+            related_ids = [bug.reported_by, bug.resolved_by, bug.verifier_id]
+            return any(value and int(value) == int(current_user_id) for value in related_ids)
+
+        inaccessible_ids = [bug.id for bug in bugs if not can_access_bug(bug)]
+        if inaccessible_ids:
+            return jsonify({
+                'success': False,
+                'message': f'无权操作部分缺陷: {inaccessible_ids[:10]}',
+                'data': None
+            }), 403
+
+        transition_errors = []
+        status_changes = []
         update_count = 0
+
         for bug in bugs:
+            old_status = normalize_status(bug.status)
+            target_status = normalize_status(updates.get('status')) if 'status' in updates else ''
+            transition_data = dict(updates)
+            transition_data['assigned_to'] = updates.get('assigned_to') or bug.assigned_to
+
+            if target_status:
+                if not can_perform_status_transition(target_status, lambda code: _check_perm(current_user, code)):
+                    transition_errors.append(
+                        f'缺陷 #{bug.id}: 无权变更为「{get_status_label(target_status)}」'
+                    )
+                    continue
+                allowed, transition_error = validate_transition(old_status, target_status, transition_data)
+                if not allowed:
+                    transition_errors.append(f'缺陷 #{bug.id}: {transition_error}')
+                    continue
+
             for field, value in updates.items():
+                if field in ('status', 'resolution', 'reopen_reason', 'reject_reason', 'verification_notes'):
+                    continue
                 if field in allowed_fields:
                     if field in enum_fields and value:
                         enum_cls = enum_fields[field]
@@ -1867,9 +2034,39 @@ def batch_update_bugs():
                                 bug.deadline = None
                     else:
                         setattr(bug, field, value)
+
+            if target_status and target_status != old_status:
+                apply_status_transition(bug, target_status, current_user_id, transition_data)
+                field_changes = [{
+                    'field': 'status',
+                    'field_label': '状态',
+                    'old_value': old_status,
+                    'new_value': target_status
+                }]
+                db.session.add(Activity(
+                    action=get_action_for_status(target_status),
+                    description=f'批量状态变更: {old_status} -> {target_status}',
+                    performed_by=int(current_user_id),
+                    target_type='bug',
+                    target_id=bug.id,
+                    field_changes=json.dumps(field_changes, ensure_ascii=False)
+                ))
             update_count += 1
-        
+
+        if transition_errors:
+            db.session.rollback()
+            return jsonify({
+                'success': False,
+                'message': '部分缺陷状态流转不合法: ' + '；'.join(transition_errors[:10]),
+                'data': None
+            }), 400
+
         db.session.commit()
+        for changed_bug, changed_from, changed_to in status_changes:
+            record_status_change(
+                changed_bug, changed_from, changed_to,
+                current_user_id, current_user
+            )
         current_app.logger.info(f"成功更新 {update_count} 个缺陷")
         
         return jsonify({

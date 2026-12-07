@@ -224,6 +224,7 @@ export const apiService = {
     batchDelete: (ids) => api.post('/bugs/batch-delete', { bug_ids: ids }),
     batchUpdate: (bugIds, updates) => api.put('/bugs/batch-update', { bug_ids: bugIds, updates }),
     updateStatus: (id, status) => api.put(`/bugs/${id}/status`, { status }),
+    getTransitions: (id) => api.get(`/bugs/${id}/transitions`),
     assignBug: (id, assigneeId) => api.put(`/bugs/${id}/assign`, { assignee_id: assigneeId }),
     getComments: (id) => api.get(`/bugs/${id}/comments`),
     addComment: (id, commentData) => api.post(`/bugs/${id}/comments`, commentData),

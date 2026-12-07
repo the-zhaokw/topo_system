@@ -387,28 +387,11 @@
 
 
 
-    <!-- 文章编辑对话框 -->
-    <el-dialog
-      v-model="editVisible"
-      :title="isEditing ? '编辑文章' : '新建文章'"
-      width="80%"
-      top="5vh"
-      destroy-on-close
-    >
-      <ArticleForm
-        v-if="editVisible"
-        :article="currentArticle"
-        :categories="categories"
-        @save="handleSave"
-        @cancel="editVisible = false"
-        @refresh-categories="loadCategories"
-      />
-    </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, computed, watch } from 'vue'
+import { ref, reactive, onMounted, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
@@ -417,7 +400,6 @@ import {
   User, Star, Clock, Top, List, Grid, View, ChatDotRound,
   ArrowDown, Folder, Reading, Picture
 } from '@element-plus/icons-vue'
-import ArticleForm from '@/components/knowledge/ArticleForm.vue'
 import LiquidGlassCard from '@/components/common/LiquidGlassCard.vue'
 import { parseUTCDate } from '@/utils/dateUtils'
 
@@ -450,9 +432,6 @@ const pageSize = ref(20)
 const viewMode = ref('list')
 const activeMenu = ref('all')
 const includeSubcategories = ref(true)
-const editVisible = ref(false)
-const isEditing = ref(false)
-const currentArticle = ref(null)
 
 // 搜索表单
 const searchForm = reactive({
@@ -488,7 +467,14 @@ const apiRequest = async (url, options = {}) => {
     throw new Error('Unauthorized')
   }
   if (!response.ok) {
-    throw new Error(`HTTP error! status: ${response.status}`)
+    let message = `HTTP error! status: ${response.status}`
+    try {
+      const body = await response.json()
+      message = body.error || body.message || message
+    } catch (e) {
+      // 非 JSON 错误响应，保留状态码
+    }
+    throw new Error(message)
   }
   return response.json()
 }
@@ -650,55 +636,17 @@ const refreshData = () => {
 
 // 创建文章
 const createArticle = () => {
-  currentArticle.value = null
-  isEditing.value = false
-  editVisible.value = true
+  router.push('/knowledge/articles/new')
 }
 
 // 查看文章
 const viewArticle = (article) => {
-  // 跳转到文章详情页
   router.push(`/knowledge/articles/${article.id}`)
 }
 
 // 编辑文章
-const editArticle = async (article) => {
-  // 先获取完整的文章详情（包含内容）
-  try {
-    const response = await apiRequest(`/api/knowledge/articles/${article.id}`)
-    if (response.success) {
-      currentArticle.value = response.data
-    } else {
-      currentArticle.value = article
-    }
-  } catch (error) {
-    console.error('获取文章详情失败:', error)
-    currentArticle.value = article
-  }
-  isEditing.value = true
-  editVisible.value = true
-}
-
-// 保存文章
-const handleSave = async (articleData) => {
-  try {
-    const method = isEditing.value ? 'PUT' : 'POST'
-    const url = isEditing.value
-      ? `/api/knowledge/articles/${currentArticle.value.id}`
-      : '/api/knowledge/articles'
-    await apiRequest(url, {
-      method,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(articleData)
-    })
-    ElMessage.success(isEditing.value ? '更新成功' : '创建成功')
-    editVisible.value = false
-    loadArticles()
-    loadStats()
-  } catch (error) {
-    console.error('保存文章失败:', error)
-    ElMessage.error('保存文章失败')
-  }
+const editArticle = (article) => {
+  router.push(`/knowledge/articles/${article.id}/edit`)
 }
 
 // 更多操作
@@ -839,16 +787,9 @@ onMounted(() => {
   loadStats()
   loadCategories()
   loadTags()
-  // 从文章详情页点击"编辑"跳入时，自动打开编辑弹窗
+  // 兼容旧链接：/knowledge?edit=ID 重定向到独立编辑页
   if (route.query.edit) {
-    editArticle({ id: route.query.edit })
-  }
-})
-
-// 从详情页带 edit 参数进入时，弹窗关闭（保存/取消/点X）后返回文章详情页
-watch(editVisible, (visible) => {
-  if (!visible && route.query.edit) {
-    router.replace(`/knowledge/articles/${route.query.edit}`)
+    router.replace(`/knowledge/articles/${route.query.edit}/edit`)
   }
 })
 </script>

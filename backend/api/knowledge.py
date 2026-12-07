@@ -1449,6 +1449,14 @@ def update_article(art_id):
         new_category_id = data.get('category_id')
         new_status = data.get('status', old_status)
 
+        if new_category_id in (None, '', 0, '0'):
+            new_category_id = None
+        else:
+            try:
+                new_category_id = int(new_category_id)
+            except (TypeError, ValueError):
+                return jsonify({'success': False, 'error': '分类参数无效'}), 400
+
         if new_category_id and new_category_id != old_category_id:
             new_category = KnowledgeCategory.query.get(new_category_id)
             if not new_category:

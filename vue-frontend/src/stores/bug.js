@@ -128,6 +128,33 @@ export const useBugStore = defineStore('bug', {
       }
     },
 
+    async transitionBug(id, data) {
+      try {
+        const response = await apiService.bugs.transitionBug(id, data)
+        const bug = this.bugs.find(b => b.id === id)
+        const updated = response?.bug || response?.data?.bug
+        if (bug && updated) Object.assign(bug, updated)
+        return { success: true, data: response }
+      } catch (error) {
+        return {
+          success: false,
+          message: error.response?.data?.message || error.response?.data?.error || '状态流转失败'
+        }
+      }
+    },
+
+    async fetchTransitions(id) {
+      try {
+        const response = await apiService.bugs.getTransitions(id)
+        return { success: true, data: response }
+      } catch (error) {
+        return {
+          success: false,
+          message: error.response?.data?.message || error.response?.data?.error || '获取状态流转失败'
+        }
+      }
+    },
+
     setQueryParams(params) {
       this.queryParams = { ...this.queryParams, ...params }
     },

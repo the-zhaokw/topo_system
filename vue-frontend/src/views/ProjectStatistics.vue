@@ -20,7 +20,7 @@
 
     <!-- KPI 统计卡片 - 美学设计 -->
     <div class="kpi-cards animate-fade-in-up delay-100">
-      <el-row :gutter="20">
+      <el-row :gutter="12">
         <el-col :span="6" :xs="12" :sm="12" :md="6">
           <div class="kpi-card kpi-card-total" :style="{ '--index': 0 }">
             <div class="kpi-icon-wrapper kpi-icon-total">
@@ -123,7 +123,7 @@
         <el-table-column prop="status" label="状态" width="100">
           <template #default="{ row }">
             <el-tag :type="getStatusType(row.status)" size="small" effect="light" class="status-tag">
-              {{ row.status }}
+              {{ getStatusText(row.status) }}
             </el-tag>
           </template>
         </el-table-column>
@@ -181,6 +181,18 @@ export default {
     let taskChartInstance = null
     let trendChartInstance = null
 
+    const getStatusText = (status) => {
+      const textMap = {
+        active: '进行中',
+        in_progress: '进行中',
+        planning: '规划中',
+        completed: '已完成',
+        on_hold: '暂停',
+        cancelled: '已取消'
+      }
+      return textMap[status] || status || '-'
+    }
+
     const getStatusType = (status) => {
       const typeMap = {
         'active': 'success',
@@ -217,27 +229,27 @@ export default {
 
         for (const p of projectStats) {
           projects.push({
+            project_id: p.project_id,
             project_name: p.project_name,
-            status: 'active',
-            total_tasks: 0,
-            completed_tasks: 0,
-            task_completion_rate: 0,
-            total_bugs: p.bug_count,
-            resolved_bugs: 0,
-            bug_resolution_rate: 0
+            status: p.status || 'active',
+            total_tasks: p.total_tasks || 0,
+            completed_tasks: p.completed_tasks || 0,
+            task_completion_rate: p.task_completion_rate || 0,
+            total_bugs: p.total_bugs || 0,
+            resolved_bugs: p.resolved_bugs || 0,
+            bug_resolution_rate: p.bug_resolution_rate || 0
           })
           projectNames.push(p.project_name)
-          bugCounts.push(p.bug_count)
+          bugCounts.push(p.bug_count || 0)
         }
 
-        const reqTotal = reqData.total_requirements || 0
-        const reqCompleted = reqData.completed_requirements || 0
+        const reqTotal = projects.reduce((sum, p) => sum + p.total_tasks, 0)
 
         kpiData.value = {
           totalProjects: projects.length,
-          activeProjects: projects.filter(p => p.status === 'active').length,
-          totalTasks: reqTotal,
-          totalBugs: projectStats.reduce((sum, p) => sum + p.bug_count, 0)
+          activeProjects: projects.filter(p => ['active', 'in_progress'].includes(p.status)).length,
+          totalTasks: reqTotal || reqData.total_requirements || 0,
+          totalBugs: projects.reduce((sum, p) => sum + p.total_bugs, 0)
         }
 
         projectList.value = projects
@@ -488,6 +500,7 @@ export default {
       taskChart,
       trendChart,
       getStatusType,
+      getStatusText,
       getProgressColor,
       refreshData
     }
@@ -500,7 +513,7 @@ export default {
 @import '@/styles/design-system.css';
 
 .project-statistics {
-  padding: 24px;
+  padding: 16px;
   background: linear-gradient(135deg, #fafbfc 0%, #f5f7fa 50%, #eef1f5 100%);
   min-height: 100%;
 }
@@ -509,10 +522,10 @@ export default {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 24px;
-  padding: 28px 32px;
+  margin-bottom: 12px;
+  padding: 16px 20px;
   background: var(--gradient-dark);
-  border-radius: 20px;
+  border-radius: 16px;
   color: white;
   position: relative;
   overflow: hidden;
@@ -535,16 +548,16 @@ export default {
 .header-title {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 12px;
   position: relative;
   z-index: 1;
 }
 
 .title-icon {
-  width: 64px;
-  height: 64px;
+  width: 48px;
+  height: 48px;
   background: rgba(255, 255, 255, 0.15);
-  border-radius: 18px;
+  border-radius: 14px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -554,27 +567,27 @@ export default {
 }
 
 .title-icon .el-icon {
-  font-size: 32px;
+  font-size: 24px;
   color: #a5b4fc;
 }
 
 .title-content h2 {
-  margin: 0 0 6px 0;
-  font-size: 28px;
+  margin: 0 0 2px 0;
+  font-size: 24px;
   font-weight: 700;
   letter-spacing: -0.02em;
 }
 
 .title-content p {
   margin: 0;
-  font-size: 15px;
+  font-size: 13px;
   opacity: 0.85;
   font-weight: 400;
 }
 
 .header-actions {
   display: flex;
-  gap: 12px;
+  gap: 10px;
   position: relative;
   z-index: 1;
 }
@@ -595,17 +608,17 @@ export default {
 
 /* KPI 统计卡片 - 美学设计 */
 .kpi-cards {
-  margin-bottom: 24px;
+  margin-bottom: 12px;
 }
 
 .kpi-card {
   position: relative;
   background: rgba(255, 255, 255, 0.95);
-  border-radius: 20px;
-  padding: 24px;
+  border-radius: 16px;
+  padding: 14px;
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.06);
   transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
   overflow: hidden;
@@ -651,9 +664,9 @@ export default {
 .kpi-card-bugs::before { background: linear-gradient(90deg, #ff6b6b, #ee5a6f); }
 
 .kpi-icon-wrapper {
-  width: 56px;
-  height: 56px;
-  border-radius: 16px;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -675,7 +688,7 @@ export default {
 }
 
 .kpi-icon-wrapper .el-icon {
-  font-size: 28px;
+  font-size: 20px;
   position: relative;
   z-index: 1;
 }
@@ -710,7 +723,7 @@ export default {
 }
 
 .kpi-value {
-  font-size: 32px;
+  font-size: 24px;
   font-weight: 700;
   color: #1f2937;
   line-height: 1.2;
@@ -746,9 +759,9 @@ export default {
 }
 
 .kpi-label {
-  font-size: 14px;
+  font-size: 13px;
   color: #64748b;
-  margin-top: 6px;
+  margin-top: 2px;
   font-weight: 500;
 }
 
@@ -787,11 +800,11 @@ export default {
 }
 
 .chart-section {
-  margin-bottom: 20px;
+  margin-bottom: 12px;
 }
 
 .chart-card :deep(.el-card__body) {
-  padding: 20px;
+  padding: 14px;
 }
 
 .chart-header {
@@ -820,7 +833,7 @@ export default {
 
 /* 数据表格 */
 .data-table-card {
-  margin-bottom: 20px;
+  margin-bottom: 12px;
 }
 
 .table-header {
@@ -914,25 +927,25 @@ export default {
   .statistics-header {
     flex-direction: column;
     align-items: flex-start;
-    gap: 20px;
-    padding: 20px 24px;
+    gap: 12px;
+    padding: 14px 16px;
   }
 
   .header-title {
-    gap: 16px;
+    gap: 10px;
   }
 
   .title-icon {
-    width: 52px;
-    height: 52px;
+    width: 44px;
+    height: 44px;
   }
 
   .title-icon .el-icon {
-    font-size: 26px;
+    font-size: 22px;
   }
 
   .title-content h2 {
-    font-size: 22px;
+    font-size: 20px;
   }
 
   .title-content p {

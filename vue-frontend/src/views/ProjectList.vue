@@ -85,32 +85,30 @@
       </el-col>
     </el-row>
     
-    <!-- 状态灯颜色说明 - 玻璃拟态卡片 -->
+    <!-- 状态灯颜色说明 - 单行紧凑布局 -->
     <el-card class="status-legend-card glass-card theme-cyan" shadow="never">
-      <template #header>
-        <div class="card-header">
-          <span class="card-title">
-            <el-icon><InfoFilled /></el-icon>
-            状态灯颜色说明
-          </span>
-        </div>
-      </template>
-      <div class="status-legend">
-        <div class="legend-item">
-          <div class="status-dot status-green"></div>
-          <span>正常</span>
-        </div>
-        <div class="legend-item">
-          <div class="status-dot status-yellow"></div>
-          <span>警告</span>
-        </div>
-        <div class="legend-item">
-          <div class="status-dot status-red"></div>
-          <span>危险</span>
-        </div>
-        <div class="legend-item">
-          <div class="status-dot status-gray"></div>
-          <span>暂停</span>
+      <div class="status-legend-row">
+        <span class="card-title status-legend-title">
+          <el-icon><InfoFilled /></el-icon>
+          状态灯颜色说明
+        </span>
+        <div class="status-legend">
+          <div class="legend-item">
+            <div class="status-dot status-green"></div>
+            <span>正常</span>
+          </div>
+          <div class="legend-item">
+            <div class="status-dot status-yellow"></div>
+            <span>警告</span>
+          </div>
+          <div class="legend-item">
+            <div class="status-dot status-red"></div>
+            <span>危险</span>
+          </div>
+          <div class="legend-item">
+            <div class="status-dot status-gray"></div>
+            <span>暂停</span>
+          </div>
         </div>
       </div>
     </el-card>
@@ -482,7 +480,8 @@
         </el-form-item>
         
         <el-form-item label="团队规模">
-          <el-input-number v-model="projectForm.team_size" :min="0" :step="1" placeholder="请输入团队人数" style="width: 100%" />
+          <div class="team-size-auto">{{ selectedMembers.length }} 人</div>
+          <div class="form-tip">根据参与人员自动统计</div>
         </el-form-item>
         
         <el-form-item label="客户名称">
@@ -1418,7 +1417,7 @@ const saveProject = async () => {
         contract_value: projectForm.contract_value ? Number(projectForm.contract_value) : null,
         estimated_hours: projectForm.estimated_hours ? Number(projectForm.estimated_hours) : null,
         actual_hours: projectForm.actual_hours ? Number(projectForm.actual_hours) : null,
-        team_size: projectForm.team_size ? Number(projectForm.team_size) : null,
+        team_size: selectedMembers.value.length,
         tags: projectForm.tags?.trim() || '',
         milestones: projectForm.milestones?.trim() || '',
         priority: projectForm.priority || 'medium',
@@ -1526,7 +1525,7 @@ const saveProject = async () => {
         contract_value: projectForm.contract_value ? Number(projectForm.contract_value) : null,
         estimated_hours: projectForm.estimated_hours ? Number(projectForm.estimated_hours) : null,
         actual_hours: projectForm.actual_hours ? Number(projectForm.actual_hours) : null,
-        team_size: projectForm.team_size ? Number(projectForm.team_size) : null,
+        team_size: selectedMembers.value.length,
         tags: projectForm.tags?.trim() || '',
         milestones: projectForm.milestones?.trim() || '',
         priority: projectForm.priority || 'medium',
@@ -1590,7 +1589,7 @@ const saveProject = async () => {
           contract_value: createData.contract_value || 0,
           estimated_hours: createData.estimated_hours || 0,
           actual_hours: createData.actual_hours || 0,
-          team_size: createData.team_size || 0,
+          team_size: selectedMembers.value.length,
           tags: createData.tags || '',
           milestones: createData.milestones || '',
           members: selectedMembers.value.map(userId => {
@@ -1994,7 +1993,20 @@ onMounted(() => {
 }
 
 .status-legend-card :deep(.el-card__body) {
-  padding: 10px 16px;
+  padding: 8px 14px;
+}
+
+.status-legend-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.status-legend-title {
+  font-size: 14px;
+  white-space: nowrap;
 }
 
 .card-header {
@@ -2013,15 +2025,15 @@ onMounted(() => {
 
 .status-legend {
   display: flex;
-  gap: 16px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
 .legend-item {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 14px;
+  gap: 4px;
+  font-size: 13px;
   color: var(--text-secondary);
 }
 
@@ -2113,6 +2125,20 @@ onMounted(() => {
 .team-tag,
 .status-tag {
   border-radius: var(--radius-sm);
+}
+
+.team-size-auto {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 32px;
+}
+
+.form-tip {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+  margin-top: 2px;
 }
 
 .budget-text {
@@ -2277,7 +2303,11 @@ onMounted(() => {
   }
   
   .status-legend {
-    gap: 12px;
+    gap: 8px;
+  }
+
+  .status-legend-row {
+    gap: 8px;
   }
   
   .card-header {

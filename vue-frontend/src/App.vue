@@ -501,6 +501,7 @@ const currentRouteName = computed(() => {
     '/projects/list': '项目列表',
     '/projects/statistics': '项目统计',
     '/projects/custom-report': '自定义报表',
+    '/projects/rd-management': '项目研发管理',
     '/projects/:id': '项目详情',
     '/projects/:id/edit': '编辑项目',
     '/attendance/records': '考勤记录',
@@ -541,9 +542,11 @@ const currentRouteName = computed(() => {
     return routeMap[route.path]
   }
   
-  // 尝试参数化匹配
+  // 尝试参数化匹配（完整匹配，避免 /projects/:id 误匹配 /projects/rd-management）
   for (const [pattern, name] of Object.entries(routeMap)) {
-    if (pattern.includes(':') && route.path.match(new RegExp(pattern.replace(/:[^/]+/g, '[^/]+')))) {
+    if (!pattern.includes(':')) continue
+    const regex = new RegExp(`^${pattern.replace(/:[^/]+/g, '[^/]+')}$`)
+    if (regex.test(route.path)) {
       return name
     }
   }

@@ -78,7 +78,7 @@
     </el-dialog>
     
     <!-- 缺陷统计卡片 -->
-    <el-row :gutter="16" class="bug-stats animate-fade-in-up">
+    <el-row :gutter="12" class="bug-stats animate-fade-in-up">
       <el-col :xs="12" :sm="12" :md="6" :lg="6">
         <div class="stat-card stat-card-primary" @click="filterByStat('assignedToMe')">
           <div class="stat-icon-wrapper stat-icon-wrapper-primary">
@@ -125,20 +125,10 @@
       </el-col>
     </el-row>
     
-    <!-- 筛选条件 - 玻璃拟态卡片 -->
-    <el-card class="filter-card glass-card" shadow="never">
-      <template #header>
-        <div class="card-header">
-          <span class="card-title">
-            <el-icon><Filter /></el-icon>
-            筛选条件
-          </span>
-        </div>
-      </template>
-      <el-form :model="filters" label-width="80px">
-        <el-row :gutter="20">
-          <el-col :xs="24" :sm="12" :md="8" :lg="8">
-            <el-form-item label="关键词">
+    <!-- 筛选条件 - 紧凑单行筛选条 -->
+    <div class="filter-bar">
+      <el-form :model="filters" :inline="true" class="filter-form">
+            <el-form-item label="关键词" class="filter-item filter-item-keyword">
               <el-input
                 v-model="filters.keyword"
                 placeholder="标题/描述/评论/标签等，空格分隔多关键词"
@@ -161,25 +151,18 @@
                 </template>
               </el-input>
             </el-form-item>
-          </el-col>
-          
-          <el-col :xs="24" :sm="12" :md="8" :lg="6">
+
             <el-form-item label="状态">
               <el-select v-model="filters.status" placeholder="全部" clearable @change="handleFilter">
-                <el-option label="新建" value="new" />
-                <el-option label="已分配" value="assigned" />
-                <el-option label="进行中" value="in_progress" />
-                <el-option label="已修复" value="fixed" />
-                <el-option label="已解决" value="resolved" />
-                <el-option label="已验证" value="verified" />
-                <el-option label="已关闭" value="closed" />
-                <el-option label="重新打开" value="reopened" />
-                <el-option label="已拒绝" value="rejected" />
+                <el-option
+                  v-for="option in STATUS_OPTIONS"
+                  :key="option.value"
+                  :label="option.label"
+                  :value="option.value"
+                />
               </el-select>
             </el-form-item>
-          </el-col>
-          
-          <el-col :xs="24" :sm="12" :md="8" :lg="6">
+
             <el-form-item label="严重程度">
               <el-select v-model="filters.severity" placeholder="全部" clearable @change="handleFilter">
                 <el-option label="低" value="low" />
@@ -188,9 +171,7 @@
                 <el-option label="严重" value="critical" />
               </el-select>
             </el-form-item>
-          </el-col>
-          
-          <el-col :xs="24" :sm="12" :md="8" :lg="6">
+
             <el-form-item label="优先级">
               <el-select v-model="filters.priority" placeholder="全部" clearable @change="handleFilter">
                 <el-option label="低" value="low" />
@@ -199,9 +180,7 @@
                 <el-option label="紧急" value="critical" />
               </el-select>
             </el-form-item>
-          </el-col>
-          
-          <el-col :xs="24" :sm="12" :md="8" :lg="6">
+
             <el-form-item label="版本">
               <el-select 
                 v-model="filters.version" 
@@ -220,9 +199,7 @@
                 />
               </el-select>
             </el-form-item>
-          </el-col>
-          
-          <el-col :xs="24" :sm="12" :md="8" :lg="6">
+
             <el-form-item label="模块">
               <el-select 
                 v-model="filters.module" 
@@ -241,9 +218,7 @@
                 />
               </el-select>
             </el-form-item>
-          </el-col>
-          
-          <el-col :xs="24" :sm="12" :md="8" :lg="6">
+
             <el-form-item label="问题类型">
               <el-select 
                 v-model="filters.issue_type" 
@@ -259,17 +234,13 @@
                 <el-option label="其他" value="其他" />
               </el-select>
             </el-form-item>
-          </el-col>
 
-          <el-col :xs="24" :sm="12" :md="8" :lg="6">
-            <el-form-item label-width="0" class="filter-actions">
+            <el-form-item class="filter-actions">
               <el-button @click="resetFilter">重置</el-button>
               <el-button type="primary" @click="handleFilter" class="btn-gradient">筛选</el-button>
             </el-form-item>
-          </el-col>
-        </el-row>
       </el-form>
-    </el-card>
+    </div>
     
     <!-- 批量操作工具栏 -->
     <el-card v-if="selectedBugs.length > 0" class="batch-toolbar glass-card-warning" shadow="never">
@@ -308,15 +279,12 @@
       <el-form label-width="80px">
         <el-form-item label="新状态">
           <el-select v-model="batchUpdateData.status" placeholder="请选择状态">
-            <el-option label="新建" value="new" />
-            <el-option label="已分配" value="assigned" />
-            <el-option label="进行中" value="in_progress" />
-            <el-option label="已修复" value="fixed" />
-            <el-option label="已解决" value="resolved" />
-            <el-option label="已验证" value="verified" />
-            <el-option label="已关闭" value="closed" />
-            <el-option label="重新打开" value="reopened" />
-            <el-option label="已拒绝" value="rejected" />
+            <el-option
+              v-for="option in STATUS_OPTIONS"
+              :key="option.value"
+              :label="option.label"
+              :value="option.value"
+            />
           </el-select>
         </el-form-item>
       </el-form>
@@ -549,6 +517,13 @@ import { useUserStore } from '@/stores/user'
 import { apiService, api as axios } from '@/services/api'
 import { formatFrequency } from '@/utils/bugUtils'
 import { parseUTCDate } from '@/utils/dateUtils'
+import {
+  BATCH_REQUIRED_FIELDS,
+  STATUS_OPTIONS,
+  getBugStatusText as getStatusText,
+  getBugStatusType as getStatusType,
+  getFallbackTransitions
+} from '@/constants/bugStatus'
 
 // 自定义 Bug 图标组件
 const BugIcon = {
@@ -670,10 +645,38 @@ const handleBatchStatusUpdate = async () => {
     ElMessage.warning('请先选择要更新的缺陷')
     return
   }
+  const updates = { status: batchUpdateData.status }
+  const requiredField = BATCH_REQUIRED_FIELDS[batchUpdateData.status]
+  if (requiredField) {
+    const fieldLabels = {
+      resolution: '修复说明',
+      reopen_reason: '重新打开原因',
+      reject_reason: '拒绝原因',
+      verification_notes: '验证说明'
+    }
+    try {
+      const { value } = await ElMessageBox.prompt(
+        `批量变更为${getStatusText(batchUpdateData.status)}需要填写${fieldLabels[requiredField]}。`,
+        '批量状态变更',
+        {
+          confirmButtonText: '确定',
+          cancelButtonText: '取消',
+          inputType: 'textarea',
+          inputPlaceholder: `请输入${fieldLabels[requiredField]}`,
+          inputValidator: (val) => !!val?.trim() || `请填写${fieldLabels[requiredField]}`
+        }
+      )
+      updates[requiredField] = value.trim()
+    } catch (error) {
+      if (error === 'cancel') return
+      throw error
+    }
+  }
+
   batchLoading.value = true
   try {
     const bugIds = selectedBugs.value.map(b => b.id)
-    const response = await apiService.bugs.batchUpdate(bugIds, { status: batchUpdateData.status })
+    await apiService.bugs.batchUpdate(bugIds, updates)
     ElMessage.success('批量更新状态成功')
     showBatchStatusDialog.value = false
     batchUpdateData.status = ''
@@ -681,7 +684,7 @@ const handleBatchStatusUpdate = async () => {
     await fetchBugs()
   } catch (error) {
     console.error('批量更新状态失败:', error)
-    const errorMsg = error?.response?.data?.error || error?.message || '批量更新失败'
+    const errorMsg = error?.response?.data?.message || error?.response?.data?.error || error?.message || '批量更新失败'
     ElMessage.error(errorMsg)
   } finally {
     batchLoading.value = false
@@ -801,6 +804,7 @@ const isDeveloperOrManager = () => {
 const canResolveBug = (bug) => {
   const user = userStore.currentUser
   if (!user) return false
+  if (!getFallbackTransitions(bug.status).some(t => t.to === 'resolved')) return false
   if (userStore.hasPermission('bug:resolve')) return true
   if (bug.resolved_by && user.id && Number(bug.resolved_by) === Number(user.id)) return true
   return false
@@ -1097,78 +1101,53 @@ const handleDelete = async (bug) => {
 // 快速状态更改
 const handleQuickStatusChange = async (bug, newStatus) => {
   try {
-    const statusTextMap = {
-      'resolved': '已解决',
-      'closed': '已关闭',
-      'verified': '已验证'
-    }
-    
-    const statusText = statusTextMap[newStatus] || newStatus
-    
-    await ElMessageBox.confirm(
-      `确定要将Bug "${bug.title}" 标记为${statusText}吗？`,
-      '确认状态更改',
-      {
-        confirmButtonText: '确定',
-        cancelButtonText: '取消',
-        type: 'warning'
-      }
-    )
-    
-    // 更新Bug状态
-    const updateData = {
-      status: newStatus
-    }
-    
-    // 如果是解决或关闭状态，设置相应的时间
+    const statusText = getStatusText(newStatus)
+    let resolution = ''
+
     if (newStatus === 'resolved') {
-      updateData.resolved_at = new Date().toISOString()
-    } else if (newStatus === 'closed') {
-      updateData.closed_at = new Date().toISOString()
+      const { value } = await ElMessageBox.prompt(
+        `确定要将Bug "${bug.title}" 标记为已解决吗？请输入修复说明。`,
+        '标记为已解决',
+        {
+          confirmButtonText: '确定',
+          cancelButtonText: '取消',
+          inputType: 'textarea',
+          inputPlaceholder: '请输入修复说明（必填）',
+          inputValidator: (val) => !!val?.trim() || '请填写修复说明'
+        }
+      )
+      resolution = value
+    } else {
+      await ElMessageBox.confirm(
+        `确定要将Bug "${bug.title}" 标记为${statusText}吗？`,
+        '确认状态更改',
+        {
+          confirmButtonText: '确定',
+          cancelButtonText: '取消',
+          type: 'warning'
+        }
+      )
     }
-    
-    await bugStore.updateBug(bug.id, updateData)
+
+    const result = await bugStore.transitionBug(bug.id, {
+      status: newStatus,
+      resolution
+    })
+    if (!result.success) {
+      throw new Error(result.message || '状态更改失败')
+    }
+
     ElMessage.success(`Bug状态已更新为${statusText}`)
     fetchBugs()
     fetchBugStats()
   } catch (error) {
     if (error !== 'cancel') {
       console.error('状态更改失败:', error)
-      ElMessage.error('状态更改失败')
+      ElMessage.error(error.message || '状态更改失败')
     }
   }
 }
 
-// 状态类型映射
-const getStatusType = (status) => {
-  const typeMap = {
-    'new': 'info',
-    'assigned': 'warning',
-    'in_progress': 'warning',
-    'fixed': 'success',
-    'resolved': 'success',
-    'verified': 'success',
-    'closed': 'info',
-    'reopened': 'warning',
-    'rejected': 'danger'
-  }
-  return typeMap[status] || 'info'
-}
-
-const getStatusText = (status) => {
-  const textMap = {
-    'new': '新建',
-    'assigned': '已分配',
-    'in_progress': '进行中',
-    'fixed': '已修复',
-    'resolved': '已解决',
-    'verified': '已验证',
-    'closed': '已关闭',
-    'reopened': '重新打开',
-    'rejected': '已拒绝'
-  }
-  return textMap[status] || status
-}
 
 // 严重程度类型映射
 const getSeverityType = (severity) => {
@@ -1355,8 +1334,8 @@ onMounted(() => {
 /* 页面头部样式 */
 .page-header {
   position: relative;
-  margin-bottom: 24px;
-  padding: 24px;
+  margin-bottom: 8px;
+  padding: 16px 20px;
   background: linear-gradient(135deg, var(--danger-500) 0%, var(--warning-600) 100%);
   border-radius: var(--radius-lg);
   overflow: hidden;
@@ -1408,12 +1387,12 @@ onMounted(() => {
 .header-title {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
 }
 
 .title-icon-wrapper {
-  width: 56px;
-  height: 56px;
+  width: 48px;
+  height: 48px;
   background: rgba(255, 255, 255, 0.2);
   backdrop-filter: blur(10px);
   border-radius: var(--radius-md);
@@ -1423,26 +1402,26 @@ onMounted(() => {
 }
 
 .title-icon {
-  font-size: 28px;
+  font-size: 24px;
   color: white;
 }
 
 .title-text h1 {
   margin: 0;
   color: white;
-  font-size: 28px;
+  font-size: 24px;
   font-weight: 700;
 }
 
 .subtitle {
-  margin: 4px 0 0 0;
+  margin: 2px 0 0 0;
   color: rgba(255, 255, 255, 0.8);
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .header-actions {
   display: flex;
-  gap: 12px;
+  gap: 10px;
 }
 
 .btn-success-gradient {
@@ -1471,7 +1450,7 @@ onMounted(() => {
 
 /* 项目过滤提示 */
 .project-filter-tip {
-  margin-bottom: 24px;
+  margin-bottom: 12px;
 }
 
 .glass-card-info {
@@ -1497,20 +1476,20 @@ onMounted(() => {
 
 /* 统计卡片区域 */
 .bug-stats {
-  margin-bottom: 24px;
+  margin-bottom: 8px;
 }
 
 .stat-card {
   position: relative;
   background: var(--bg-elevated);
   border-radius: var(--radius-lg);
-  padding: 20px;
+  padding: 14px;
   box-shadow: var(--shadow-sm);
   transition: all var(--transition-normal);
   overflow: hidden;
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   cursor: pointer;
 }
 
@@ -1576,13 +1555,13 @@ onMounted(() => {
 }
 
 .stat-icon-wrapper {
-  width: 48px;
-  height: 48px;
+  width: 42px;
+  height: 42px;
   border-radius: var(--radius-md);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 24px;
+  font-size: 20px;
   transition: all var(--transition-normal);
 }
 
@@ -1615,7 +1594,7 @@ onMounted(() => {
 }
 
 .stat-value {
-  font-size: 28px;
+  font-size: 24px;
   font-weight: 700;
   line-height: 1.2;
   background: var(--gradient-primary);
@@ -1636,19 +1615,14 @@ onMounted(() => {
   font-size: 13px;
   color: var(--text-secondary);
   font-weight: 500;
-  margin-top: 4px;
+  margin-top: 2px;
 }
 
 /* 玻璃拟态卡片 - 由全局液态玻璃样式接管 */
 .glass-card-warning {
   background: linear-gradient(135deg, rgba(245, 158, 11, 0.1) 0%, rgba(251, 191, 36, 0.1) 100%);
   border: 1px solid rgba(245, 158, 11, 0.3);
-  margin-bottom: 16px;
-}
-
-/* 筛选卡片 */
-.filter-card {
-  margin-bottom: 24px;
+  margin-bottom: 12px;
 }
 
 .card-header {
@@ -1665,9 +1639,67 @@ onMounted(() => {
   color: var(--text-primary);
 }
 
-.filter-actions {
+/* 紧凑单行筛选条 */
+.filter-bar {
   display: flex;
+  align-items: center;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  background: var(--bg-elevated, #fff);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+}
+
+.filter-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  width: 100%;
+}
+
+/* 覆盖 el-form inline 默认的 margin-right: 32px */
+.filter-form :deep(.el-form-item) {
+  margin: 0;
+  margin-right: 0;
+  padding: 0;
+}
+
+.filter-form :deep(.el-form-item__label) {
+  padding-right: 6px;
+  font-size: 13px;
+  line-height: 32px;
+  color: var(--text-secondary);
+}
+
+.filter-form :deep(.el-form-item__content) {
+  line-height: 32px;
+}
+
+/* 下拉框统一宽度（不含关键词输入框内的搜索范围选择器） */
+.filter-form :deep(.el-form-item__content > .el-select) {
+  width: 118px;
+}
+
+.filter-item-keyword :deep(.el-form-item__content > .el-input) {
+  width: 320px;
+}
+
+.filter-item-keyword :deep(.el-form-item__content) {
+  width: auto;
+}
+
+/* 需与上面的 .el-form-item 规则同权重，才能覆盖 margin: 0 实现右对齐 */
+.filter-form :deep(.filter-actions) {
+  display: flex;
+  align-items: center;
   gap: 8px;
+  margin-left: auto;
+}
+
+.filter-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 /* 搜索范围选择器：作为输入框 append 控件，保持与输入区同高 */
@@ -1686,7 +1718,7 @@ onMounted(() => {
 
 /* 批量操作工具栏 */
 .batch-toolbar {
-  margin-bottom: 16px;
+  margin-bottom: 12px;
 }
 
 .batch-toolbar-content {
@@ -1721,7 +1753,7 @@ onMounted(() => {
 
 /* 表格卡片 */
 .bug-table-card {
-  margin-bottom: 24px;
+  margin-bottom: 12px;
 }
 
 .custom-table {
@@ -1892,7 +1924,7 @@ onMounted(() => {
   }
   
   .stat-card {
-    padding: 16px;
+    padding: 12px;
   }
   
   .stat-value {

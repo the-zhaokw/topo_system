@@ -111,6 +111,22 @@
               placeholder="请输入重新打开的原因"
             />
           </el-form-item>
+          <el-form-item label="拒绝原因" v-if="needRejectReason">
+            <el-input
+              v-model="transitionForm.reject_reason"
+              type="textarea"
+              :rows="4"
+              placeholder="请输入拒绝原因"
+            />
+          </el-form-item>
+          <el-form-item label="验证说明" v-if="needVerificationNotes">
+            <el-input
+              v-model="transitionForm.verification_notes"
+              type="textarea"
+              :rows="4"
+              placeholder="请输入验证说明"
+            />
+          </el-form-item>
         </el-form>
         <template #footer>
           <el-button @click="showTransitionDialog = false" class="btn-secondary">取消</el-button>
@@ -213,6 +229,78 @@
             </el-descriptions>
           </el-card>
           
+          <!-- Bug描述 -->
+          <el-card class="description-card glass-card">
+            <template #header>
+              <div class="card-header">
+                <span class="card-title">
+                  <el-icon><Document /></el-icon>
+                  Bug描述
+                </span>
+              </div>
+            </template>
+            
+            <div class="description-content">
+              <RichTextContent v-if="bug.description" :html="bug.description" />
+              <span v-else class="text-muted">无</span>
+            </div>
+          </el-card>
+          
+          <!-- 重现步骤 -->
+          <el-card class="steps-card glass-card" v-if="bug.steps_to_reproduce">
+            <template #header>
+              <div class="card-header">
+                <span class="card-title">
+                  <el-icon><Refresh /></el-icon>
+                  重现步骤
+                </span>
+              </div>
+            </template>
+            
+            <div class="steps-content">
+              <RichTextContent :html="bug.steps_to_reproduce" />
+            </div>
+          </el-card>
+          
+          <!-- 预期结果和实际结果 -->
+          <el-row :gutter="20" v-if="bug.expected_result || bug.actual_result">
+            <el-col :span="12">
+              <el-card class="result-card glass-card theme-green">
+                <template #header>
+                  <div class="card-header">
+                    <span class="card-title">
+                      <el-icon><CircleCheck /></el-icon>
+                      预期结果
+                    </span>
+                  </div>
+                </template>
+                
+                <div class="result-content">
+                  <RichTextContent v-if="bug.expected_result" :html="bug.expected_result" />
+                  <span v-else class="text-muted">无</span>
+                </div>
+              </el-card>
+            </el-col>
+            
+            <el-col :span="12">
+              <el-card class="result-card glass-card theme-green">
+                <template #header>
+                  <div class="card-header">
+                    <span class="card-title">
+                      <el-icon><CircleClose /></el-icon>
+                      实际结果
+                    </span>
+                  </div>
+                </template>
+                
+                <div class="result-content">
+                  <RichTextContent v-if="bug.actual_result" :html="bug.actual_result" />
+                  <span v-else class="text-muted">无</span>
+                </div>
+              </el-card>
+            </el-col>
+          </el-row>
+          
           <!-- 状态时间线 -->
           <el-card class="timeline-card glass-card">
             <template #header>
@@ -310,77 +398,6 @@
             </div>
           </el-card>
           
-          <!-- Bug描述 -->
-          <el-card class="description-card glass-card">
-            <template #header>
-              <div class="card-header">
-                <span class="card-title">
-                  <el-icon><Document /></el-icon>
-                  Bug描述
-                </span>
-              </div>
-            </template>
-            
-            <div class="description-content">
-              <RichTextContent v-if="bug.description" :html="bug.description" />
-              <span v-else class="text-muted">无</span>
-            </div>
-          </el-card>
-          
-          <!-- 重现步骤 -->
-          <el-card class="steps-card glass-card" v-if="bug.steps_to_reproduce">
-            <template #header>
-              <div class="card-header">
-                <span class="card-title">
-                  <el-icon><Refresh /></el-icon>
-                  重现步骤
-                </span>
-              </div>
-            </template>
-            
-            <div class="steps-content">
-              <RichTextContent :html="bug.steps_to_reproduce" />
-            </div>
-          </el-card>
-          
-          <!-- 预期结果和实际结果 -->
-          <el-row :gutter="20" v-if="bug.expected_result || bug.actual_result">
-            <el-col :span="12">
-              <el-card class="result-card glass-card theme-green">
-                <template #header>
-                  <div class="card-header">
-                    <span class="card-title">
-                      <el-icon><CircleCheck /></el-icon>
-                      预期结果
-                    </span>
-                  </div>
-                </template>
-                
-                <div class="result-content">
-                  <RichTextContent v-if="bug.expected_result" :html="bug.expected_result" />
-                  <span v-else class="text-muted">无</span>
-                </div>
-              </el-card>
-            </el-col>
-            
-            <el-col :span="12">
-              <el-card class="result-card glass-card theme-green">
-                <template #header>
-                  <div class="card-header">
-                    <span class="card-title">
-                      <el-icon><CircleClose /></el-icon>
-                      实际结果
-                    </span>
-                  </div>
-                </template>
-                
-                <div class="result-content">
-                  <RichTextContent v-if="bug.actual_result" :html="bug.actual_result" />
-                  <span v-else class="text-muted">无</span>
-                </div>
-              </el-card>
-            </el-col>
-          </el-row>
         </el-col>
         
         <el-col :span="8">
@@ -584,6 +601,13 @@ import { systemTimeService } from '@/services/systemTimeService'
 import { apiService, api as axios } from '@/services/api'
 import { formatFrequency } from '@/utils/bugUtils'
 import { formatDate, parseUTCDate } from '@/utils/dateUtils'
+import {
+  BUG_STATUS_PERMISSION_CODES,
+  getBugStatusText as getStatusText,
+  getBugStatusType as getStatusType,
+  getFallbackTransitions
+} from '@/constants/bugStatus'
+import { checkPermission } from '@/utils/position'
 import RichTextContent from '@/components/common/RichTextContent.vue'
 
 const route = useRoute()
@@ -695,7 +719,10 @@ const statusTimeline = computed(() => {
   })
 
   // 2. 从Activity记录中提取状态变更
-  const bugStatusActions = ['update_bug', 'bug_status_transition', 'resolve_bug', 'close_bug', 'reopen_bug']
+  const bugStatusActions = [
+    'update_bug', 'bug_status_transition', 'assign_bug', 'resolve_bug',
+    'verify_bug', 'close_bug', 'reopen_bug', 'reject_bug'
+  ]
   activities.value.forEach(activity => {
     if (bugStatusActions.includes(activity.action)) {
       let fieldChanges = activity.field_changes
@@ -787,19 +814,27 @@ const statusTimeline = computed(() => {
 // 状态流转相关
 const showTransitionDialog = ref(false)
 const transitionLoading = ref(false)
+const allowedTransitions = ref([])
 const transitionForm = ref({
   newStatus: '',
   resolution: '',
-  reopen_reason: ''
+  reopen_reason: '',
+  reject_reason: '',
+  verification_notes: '',
+  requiredFields: []
 })
-const needResolution = computed(() => {
-  if (!bug.value?.id) return false
-  return bug.value.status === 'in_progress' && transitionForm.value.newStatus === 'resolved'
-})
-const needReopenReason = computed(() => {
-  if (!bug.value?.id) return false
-  return transitionForm.value.newStatus === 'reopened'
-})
+
+const fetchTransitions = async () => {
+  if (!bugId.value || isNaN(Number(bugId.value))) return
+  const result = await bugStore.fetchTransitions(bugId.value)
+  allowedTransitions.value = result.success ? (result.data?.transitions || []) : []
+}
+
+const hasRequiredField = (field) => transitionForm.value.requiredFields.includes(field)
+const needResolution = computed(() => hasRequiredField('resolution'))
+const needReopenReason = computed(() => hasRequiredField('reopen_reason'))
+const needRejectReason = computed(() => hasRequiredField('reject_reason'))
+const needVerificationNotes = computed(() => hasRequiredField('verification_notes'))
 
 const bugId = computed(() => route.params.id)
 const currentUser = computed(() => userStore.currentUser)
@@ -867,46 +902,16 @@ const canDelete = computed(() => {
   return bug.value.reported_by === currentUser.value?.id
 })
 
-// 可用的状态流转
+// 可用的状态流转：优先使用后端配置，接口失败时回退到前端同款配置
 const availableTransitions = computed(() => {
   if (!bug.value?.id) return []
-
-  const transitions = []
-  const status = bug.value.status
+  if (allowedTransitions.value.length > 0) return allowedTransitions.value
   const user = currentUser.value
   if (!user) return []
-
-  const position = user.position
-  const isSuperAdmin = user.is_super_admin
-  const isManager = position === '管理员' || position?.includes('经理') || position === '项目经理'
-  const isResolver = bug.value.resolved_by && user.id && Number(bug.value.resolved_by) === Number(user.id)
-  const isVerifier = bug.value.verifier_id && user.id && Number(bug.value.verifier_id) === Number(user.id)
-  const isTester = position === '测试工程师'
-
-  // 开始处理和标记解决：仅项目经理、超级管理员、解决者可操作
-  if (isSuperAdmin || isManager || isResolver) {
-    if (status === 'new') {
-      transitions.push({ to: 'in_progress', label: '开始处理', type: 'primary' })
-    }
-    if (status === 'in_progress') {
-      transitions.push({ to: 'resolved', label: '标记解决', type: 'success' })
-    }
-    if (status === 'reopened') {
-      transitions.push({ to: 'in_progress', label: '开始处理', type: 'primary' })
-    }
-  }
-
-  // 关闭和重新打开：项目经理、超级管理员、测试工程师、验证者可操作
-  if (isSuperAdmin || isManager || isTester || isVerifier) {
-    if (status === 'resolved') {
-      transitions.push({ to: 'closed', label: '关闭', type: 'success' })
-    }
-    if (status === 'closed') {
-      transitions.push({ to: 'reopened', label: '重新打开', type: 'warning' })
-    }
-  }
-
-  return transitions
+  return getFallbackTransitions(bug.value.status).filter(transition => {
+    const permission = BUG_STATUS_PERMISSION_CODES[transition.to]
+    return !permission || checkPermission(user, permission)
+  })
 })
 
 // 工作流建议
@@ -1034,7 +1039,8 @@ const fetchBugDetail = async () => {
     const bugResult = await bugStore.fetchBug(id)
     if (bugResult.success && bugResult.bug) {
       bug.value = bugResult.bug
-      
+      await fetchTransitions()
+
       // 后端已经返回 attachments 数组，不需要再转换
       // 如果没有 attachments 字段，初始化为空数组
       if (!bug.value.attachments) {
@@ -1111,17 +1117,31 @@ const addComment = async () => {
 
 // 状态流转处理
 const handleStatusTransition = (transition) => {
-  transitionForm.value.newStatus = transition.to
-  transitionForm.value.resolution = ''
-  transitionForm.value.reopen_reason = ''
+  const matched = getFallbackTransitions(bug.value?.status).find(t => t.to === transition.to)
+  transitionForm.value = {
+    newStatus: transition.to,
+    resolution: '',
+    reopen_reason: '',
+    reject_reason: '',
+    verification_notes: '',
+    requiredFields: transition.required_fields || matched?.required_fields || []
+  }
   showTransitionDialog.value = true
 }
 
 // 确认状态流转
 const confirmTransition = async () => {
-  if (needResolution.value && !transitionForm.value.resolution.trim()) {
-    ElMessage.warning('请填写修复说明')
-    return
+  const requiredMessages = {
+    resolution: '请填写修复说明',
+    reopen_reason: '请填写重新打开原因',
+    reject_reason: '请填写拒绝原因',
+    verification_notes: '请填写验证说明'
+  }
+  for (const field of transitionForm.value.requiredFields) {
+    if (!String(transitionForm.value[field] || '').trim()) {
+      ElMessage.warning(requiredMessages[field] || '请填写必填项')
+      return
+    }
   }
   
   transitionLoading.value = true
@@ -1129,12 +1149,11 @@ const confirmTransition = async () => {
     const requestData = {
       status: transitionForm.value.newStatus
     }
-    if (transitionForm.value.resolution) {
-      requestData.resolution = transitionForm.value.resolution
-    }
-    if (transitionForm.value.reopen_reason) {
-      requestData.reopen_reason = transitionForm.value.reopen_reason
-    }
+    ;['resolution', 'reopen_reason', 'reject_reason', 'verification_notes'].forEach(field => {
+      if (transitionForm.value[field]) {
+        requestData[field] = transitionForm.value[field]
+      }
+    })
     const response = await apiService.bugs.transitionBug(bugId.value, requestData)
     
     ElMessage.success(response.message || '状态变更成功')
@@ -1461,32 +1480,6 @@ const handleDelete = async () => {
   }
 }
 
-// 状态类型映射
-const getStatusType = (status) => {
-  const typeMap = {
-    'new': 'info',
-    'open': 'danger',
-    'in_progress': 'warning',
-    'resolved': 'success',
-    'verified': 'success',
-    'closed': 'info',
-    'reopened': 'danger'
-  }
-  return typeMap[status] || 'info'
-}
-
-const getStatusText = (status) => {
-  const textMap = {
-    'new': '新建',
-    'open': '打开',
-    'in_progress': '进行中',
-    'resolved': '已解决',
-    'verified': '已验证',
-    'closed': '已关闭',
-    'reopened': '重新打开'
-  }
-  return textMap[status] || status
-}
 
 // 时间线节点类型映射
 const getTimelineType = (type) => {
@@ -1605,6 +1598,7 @@ const getActivityActionText = (action) => {
     'upload_attachment': '上传附件',
     'delete_attachment': '删除附件',
     'assign_bug': '分配Bug',
+    'reject_bug': '拒绝Bug',
     'resolve_bug': '解决Bug',
     'verify_bug': '验证Bug',
     'close_bug': '关闭Bug',

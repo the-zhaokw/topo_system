@@ -3,6 +3,7 @@ from flask_jwt_extended import jwt_required, get_jwt_identity
 from datetime import datetime, timedelta
 from utils.time_utils import now_china
 from collections import defaultdict
+from sqlalchemy import func
 from logging_decorators import log_api_call, log_business_operation, handle_validation_errors, handle_error
 from logging_config import get_log_manager
 import enum
@@ -639,7 +640,7 @@ def get_projects_statistics():
     @jwt_required_func()
     def jwt_wrapped_function():
         # 延迟导入数据库模型
-        Bug, Project, ProjectMember, User, BugStatus = get_models()[:5]
+        Bug, Project, ProjectMember, User, BugStatus, RequirementDocument, RequirementItem = get_models()
         db = get_db()
         
         current_user_id = get_jwt_identity_func()
@@ -662,18 +663,58 @@ def get_projects_statistics():
             project_ids = [m.project_id for m in ProjectMember.query.filter_by(user_id=current_user_id).all()]
             projects = Project.query.filter(Project.id.in_(project_ids)).all()
         
-        # 项目Bug分布
+        ids = [p.id for p in projects]
+        bug_totals = dict(
+            db.session.query(Bug.project_id, func.count(Bug.id))
+            .filter(Bug.project_id.in_(ids)).group_by(Bug.project_id).all()
+        ) if ids else {}
+        bug_resolved = dict(
+            db.session.query(Bug.project_id, func.count(Bug.id))
+            .filter(
+                Bug.project_id.in_(ids),
+                Bug.status.in_(['fixed', 'resolved', 'verified', 'closed'])
+            ).group_by(Bug.project_id).all()
+        ) if ids else {}
+        bug_open = dict(
+            db.session.query(Bug.project_id, func.count(Bug.id))
+            .filter(Bug.project_id.in_(ids), Bug.status != 'closed')
+            .group_by(Bug.project_id).all()
+        ) if ids else {}
+        req_totals = dict(
+            db.session.query(RequirementDocument.project_id, func.count(RequirementItem.id))
+            .join(RequirementItem, RequirementItem.doc_id == RequirementDocument.id)
+            .filter(RequirementDocument.project_id.in_(ids))
+            .group_by(RequirementDocument.project_id).all()
+        ) if ids else {}
+        req_completed = dict(
+            db.session.query(RequirementDocument.project_id, func.count(RequirementItem.id))
+            .join(RequirementItem, RequirementItem.doc_id == RequirementDocument.id)
+            .filter(
+                RequirementDocument.project_id.in_(ids),
+                RequirementItem.status.in_(['completed', 'verified'])
+            )
+            .group_by(RequirementDocument.project_id).all()
+        ) if ids else {}
+
+        # 项目Bug分布 + 项目详情统计
         project_bug_distribution = []
         for project in projects:
-            bug_count = Bug.query.filter(
-                Bug.project_id == project.id,
-                Bug.status != BugStatus.CLOSED.value
-            ).count()
-            
+            total_bugs = bug_totals.get(project.id, 0)
+            resolved_bugs = bug_resolved.get(project.id, 0)
+            total_tasks = req_totals.get(project.id, 0)
+            completed_tasks = req_completed.get(project.id, 0)
+
             project_bug_distribution.append({
                 'project_id': project.id,
                 'project_name': project.name,
-                'bug_count': bug_count
+                'status': project.status or 'active',
+                'bug_count': bug_open.get(project.id, 0),
+                'total_bugs': total_bugs,
+                'resolved_bugs': resolved_bugs,
+                'bug_resolution_rate': round(resolved_bugs / total_bugs * 100) if total_bugs else 0,
+                'total_tasks': total_tasks,
+                'completed_tasks': completed_tasks,
+                'task_completion_rate': round(completed_tasks / total_tasks * 100) if total_tasks else 0
             })
         
         # 项目Bug趋势对比（最近30天）
