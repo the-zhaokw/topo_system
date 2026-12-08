@@ -8,7 +8,7 @@
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from datetime import datetime
-from utils.time_utils import now_china
+from utils.time_utils import to_utc_iso, now_china, parse_iso_date
 from utils.api_response import clamp_pagination
 import json
 
@@ -179,7 +179,7 @@ def create_log():
     logged_at = None
     if data.get('logged_at'):
         try:
-            logged_at = datetime.fromisoformat(data['logged_at'].replace('Z', '+00:00'))
+            logged_at = parse_iso_date(data['logged_at'])
         except ValueError:
             try:
                 logged_at = datetime.strptime(data['logged_at'], '%Y-%m-%d')
@@ -283,11 +283,11 @@ def update_log(log_id):
 
     if 'logged_at' in data and data['logged_at']:
         try:
-            new_logged_at = datetime.fromisoformat(data['logged_at'].replace('Z', '+00:00'))
+            new_logged_at = parse_iso_date(data['logged_at'])
             if new_logged_at != log.logged_at:
                 field_changes.append({
                     'field': 'logged_at',
-                    'old_value': log.logged_at.isoformat() if log.logged_at else None,
+                    'old_value': to_utc_iso(log.logged_at) if log.logged_at else None,
                     'new_value': new_logged_at.isoformat()
                 })
                 log.logged_at = new_logged_at
@@ -297,7 +297,7 @@ def update_log(log_id):
                 if new_logged_at != log.logged_at:
                     field_changes.append({
                         'field': 'logged_at',
-                        'old_value': log.logged_at.isoformat() if log.logged_at else None,
+                        'old_value': to_utc_iso(log.logged_at) if log.logged_at else None,
                         'new_value': new_logged_at.isoformat()
                     })
                     log.logged_at = new_logged_at
@@ -310,7 +310,7 @@ def update_log(log_id):
             if new_start_date != log.start_date:
                 field_changes.append({
                     'field': 'start_date',
-                    'old_value': log.start_date.isoformat() if log.start_date else None,
+                    'old_value': to_utc_iso(log.start_date) if log.start_date else None,
                     'new_value': data['start_date']
                 })
                 log.start_date = new_start_date
@@ -323,7 +323,7 @@ def update_log(log_id):
             if new_end_date != log.end_date:
                 field_changes.append({
                     'field': 'end_date',
-                    'old_value': log.end_date.isoformat() if log.end_date else None,
+                    'old_value': to_utc_iso(log.end_date) if log.end_date else None,
                     'new_value': data['end_date']
                 })
                 log.end_date = new_end_date

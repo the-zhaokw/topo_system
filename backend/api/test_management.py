@@ -3,7 +3,7 @@
 """
 from flask import Blueprint, request, jsonify
 from datetime import datetime
-from utils.time_utils import now_china
+from utils.time_utils import to_utc_iso, naive_now, now_china
 from utils.api_response import clamp_pagination, error_response
 import json
 from flask_jwt_extended import jwt_required, get_jwt_identity
@@ -585,7 +585,7 @@ def get_case_history(case_id):
             'version': case.version,
             'title': case.title,
             'status': case.status,
-            'updated_at': case.updated_at.isoformat() if case.updated_at else None
+            'updated_at': to_utc_iso(case.updated_at) if case.updated_at else None
         }])
     except Exception as e:
         logger.error(f'获取用例历史失败: {str(e)}')
@@ -1594,7 +1594,7 @@ def export_test_cases(suite_id):
             output,
             mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             as_attachment=True,
-            download_name=f'测试用例_{suite_id}_{datetime.now().strftime("%Y%m%d_%H%M%S")}.xlsx'
+            download_name=f'测试用例_{suite_id}_{naive_now().strftime("%Y%m%d_%H%M%S")}.xlsx'
         )
     except Exception as e:
         logger.error(f'导出测试用例失败: {str(e)}')
@@ -1795,7 +1795,7 @@ def export_execution_report(execution_id):
             output,
             mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             as_attachment=True,
-            download_name=f'执行报告_{execution.name}_{datetime.now().strftime("%Y%m%d_%H%M%S")}.xlsx'
+            download_name=f'执行报告_{execution.name}_{naive_now().strftime("%Y%m%d_%H%M%S")}.xlsx'
         )
     except Exception as e:
         logger.error(f'导出执行报告失败: {str(e)}')

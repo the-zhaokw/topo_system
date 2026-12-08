@@ -7,6 +7,7 @@ from flask_socketio import SocketIO, emit, join_room, leave_room, disconnect
 from flask_jwt_extended import verify_jwt_in_request, get_jwt_identity
 import json
 import logging
+from utils.time_utils import naive_now, to_utc_iso
 
 logger = logging.getLogger(__name__)
 
@@ -84,7 +85,7 @@ def init_socketio(app):
     @socketio.on('ping')
     def handle_ping():
         """心跳检测"""
-        emit('pong', {'timestamp': datetime.now().isoformat()})
+        emit('pong', {'timestamp': to_utc_iso(naive_now())})
     
     return socketio
 
@@ -126,7 +127,7 @@ def notify_bug_assigned(bug_id, assignee_id, assigner_name):
         'message': f'{assigner_name} 将 Bug #{bug_id} 分配给你',
         'bug_id': bug_id,
         'link': f'/bugs/{bug_id}',
-        'created_at': datetime.now().isoformat()
+        'created_at': to_utc_iso(naive_now())
     })
 
 def notify_bug_status_changed(bug_id, user_ids, old_status, new_status, changer_name):
@@ -140,7 +141,7 @@ def notify_bug_status_changed(bug_id, user_ids, old_status, new_status, changer_
             'old_status': old_status,
             'new_status': new_status,
             'link': f'/bugs/{bug_id}',
-            'created_at': datetime.now().isoformat()
+            'created_at': to_utc_iso(naive_now())
         })
 
 
@@ -154,7 +155,7 @@ def notify_project_update(project_id, user_ids, message):
             'message': message,
             'project_id': project_id,
             'link': f'/projects/{project_id}',
-            'created_at': datetime.now().isoformat()
+            'created_at': to_utc_iso(naive_now())
         })
 
 def notify_approval_request(user_id, request_type, request_id, requester_name):
@@ -171,7 +172,7 @@ def notify_approval_request(user_id, request_type, request_id, requester_name):
         'request_type': request_type,
         'request_id': request_id,
         'link': f'/approvals/{request_type}/{request_id}',
-        'created_at': datetime.now().isoformat()
+        'created_at': to_utc_iso(naive_now())
     })
 
 def notify_system_alert(user_ids, title, message, level='info'):
@@ -182,7 +183,6 @@ def notify_system_alert(user_ids, title, message, level='info'):
             'title': title,
             'message': message,
             'level': level,
-            'created_at': datetime.now().isoformat()
+            'created_at': to_utc_iso(naive_now())
         })
 
-from datetime import datetime

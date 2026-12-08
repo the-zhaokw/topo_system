@@ -5,6 +5,7 @@
 
 import json
 from datetime import datetime
+from utils.time_utils import naive_now, parse_iso_date
 from typing import Dict, List, Optional, Any
 from enum import Enum
 
@@ -110,9 +111,9 @@ class SiteDeliveryTracker:
             return {'error': '缺少计划开始日期'}
         
         try:
-            start_date = datetime.fromisoformat(start_date_str)
+            start_date = parse_iso_date(start_date_str)
         except:
-            start_date = datetime.now()
+            start_date = naive_now()
         
         timeline = []
         current_date = start_date
@@ -207,14 +208,14 @@ class SiteDeliveryTracker:
             return delays
         
         try:
-            planned_date = datetime.fromisoformat(planned_date_str)
+            planned_date = parse_iso_date(planned_date_str)
         except:
             return delays
         
         # 如果已有实际日期，检查是否延期
         if actual_date_str:
             try:
-                actual_date = datetime.fromisoformat(actual_date_str)
+                actual_date = parse_iso_date(actual_date_str)
                 if actual_date > planned_date:
                     delay_days = (actual_date - planned_date).days
                     delays.append({
@@ -227,8 +228,8 @@ class SiteDeliveryTracker:
                 pass
         else:
             # 如果当前日期已超过计划日期，检测为待办延期
-            if datetime.now() > planned_date and current_status in ['pending', 'in_production']:
-                delay_days = (datetime.now() - planned_date).days
+            if naive_now() > planned_date and current_status in ['pending', 'in_production']:
+                delay_days = (naive_now() - planned_date).days
                 delays.append({
                     'type': 'pending_delay',
                     'severity': 'high' if delay_days > 7 else 'medium',
@@ -450,9 +451,9 @@ class DeliveryMilestoneTracker:
             里程碑计划
         """
         try:
-            current_date = datetime.fromisoformat(start_date)
+            current_date = parse_iso_date(start_date)
         except:
-            current_date = datetime.now()
+            current_date = naive_now()
         
         milestone_plan = []
         
@@ -494,8 +495,8 @@ class DeliveryMilestoneTracker:
                 
                 # 检查是否延期
                 if actual_date and milestone.get('planned_date'):
-                    planned = datetime.fromisoformat(milestone['planned_date'])
-                    actual = datetime.fromisoformat(actual_date)
+                    planned = parse_iso_date(milestone['planned_date'])
+                    actual = parse_iso_date(actual_date)
                     if actual > planned:
                         milestone['delay_days'] = (actual - planned).days
                         milestone['status'] = 'delayed'

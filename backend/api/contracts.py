@@ -11,7 +11,7 @@ from flask_restful import Api, Resource
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from sqlalchemy import or_, func
 from datetime import datetime, timezone, timedelta
-from utils.time_utils import now_china
+from utils.time_utils import to_utc_iso, naive_now, now_china, parse_iso_date
 
 # 统一权限系统
 from utils.permission_unified import (
@@ -195,7 +195,7 @@ class ContractListResource(Resource):
         
         contract_no = data.get('contract_no')
         if not contract_no:
-            contract_no = f"CTR-{datetime.now().strftime('%Y%m%d%H%M%S')}"
+            contract_no = f"CTR-{naive_now().strftime('%Y%m%d%H%M%S')}"
         
         contract = Contract(
             contract_no=contract_no,
@@ -209,9 +209,9 @@ class ContractListResource(Resource):
             party_b_name=data.get('party_b_name'),
             project_id=data.get('project_id'),
             project_name=data.get('project_name'),
-            signing_date=datetime.fromisoformat(data['signing_date']) if data.get('signing_date') else None,
-            effective_date=datetime.fromisoformat(data['effective_date']) if data.get('effective_date') else None,
-            expiration_date=datetime.fromisoformat(data['expiration_date']) if data.get('expiration_date') else None,
+            signing_date=parse_iso_date(data['signing_date']) if data.get('signing_date') else None,
+            effective_date=parse_iso_date(data['effective_date']) if data.get('effective_date') else None,
+            expiration_date=parse_iso_date(data['expiration_date']) if data.get('expiration_date') else None,
             total_amount=data.get('total_amount', 0.0),
             currency=data.get('currency', 'CNY'),
             region=data.get('region'),
@@ -332,11 +332,11 @@ class ContractDetailResource(Resource):
         if 'project_name' in data:
             contract.project_name = data['project_name']
         if 'signing_date' in data:
-            contract.signing_date = datetime.fromisoformat(data['signing_date']) if data['signing_date'] else None
+            contract.signing_date = parse_iso_date(data['signing_date']) if data['signing_date'] else None
         if 'effective_date' in data:
-            contract.effective_date = datetime.fromisoformat(data['effective_date']) if data['effective_date'] else None
+            contract.effective_date = parse_iso_date(data['effective_date']) if data['effective_date'] else None
         if 'expiration_date' in data:
-            contract.expiration_date = datetime.fromisoformat(data['expiration_date']) if data['expiration_date'] else None
+            contract.expiration_date = parse_iso_date(data['expiration_date']) if data['expiration_date'] else None
         if 'total_amount' in data:
             contract.total_amount = data['total_amount']
         if 'currency' in data:
@@ -565,13 +565,13 @@ class ContractDeliveryResource(Resource):
             
         delivery = ContractDelivery(
             contract_id=contract_id,
-            delivery_no=data.get('delivery_no', f'DLV-{datetime.now().strftime("%Y%m%d%H%M%S")}'),
+            delivery_no=data.get('delivery_no', f'DLV-{naive_now().strftime("%Y%m%d%H%M%S")}'),
             site_name=data.get('site_name'),
             site_code=data.get('site_code'),
             equipment_type=data.get('equipment_type'),
             quantity=data.get('quantity', 0),
-            planned_date=datetime.fromisoformat(data['planned_date']) if data.get('planned_date') else None,
-            actual_date=datetime.fromisoformat(data['actual_date']) if data.get('actual_date') else None,
+            planned_date=parse_iso_date(data['planned_date']) if data.get('planned_date') else None,
+            actual_date=parse_iso_date(data['actual_date']) if data.get('actual_date') else None,
             status=data.get('status', 'pending'),
             location=data.get('location'),
             notes=data.get('notes')
@@ -602,9 +602,9 @@ class ContractDeliveryResource(Resource):
         if 'quantity' in data:
             delivery.quantity = data['quantity']
         if 'planned_date' in data:
-            delivery.planned_date = datetime.fromisoformat(data['planned_date']) if data['planned_date'] else None
+            delivery.planned_date = parse_iso_date(data['planned_date']) if data['planned_date'] else None
         if 'actual_date' in data:
-            delivery.actual_date = datetime.fromisoformat(data['actual_date']) if data['actual_date'] else None
+            delivery.actual_date = parse_iso_date(data['actual_date']) if data['actual_date'] else None
         if 'status' in data:
             delivery.status = data['status']
         if 'location' in data:
@@ -648,7 +648,7 @@ class ContractChangeResource(Resource):
             
         change = ContractChange(
             contract_id=contract_id,
-            change_no=data.get('change_no', f'CHG-{datetime.now().strftime("%Y%m%d%H%M%S")}'),
+            change_no=data.get('change_no', f'CHG-{naive_now().strftime("%Y%m%d%H%M%S")}'),
             change_type=data.get('change_type'),
             change_description=data.get('change_description'),
             original_value=data.get('original_value'),
@@ -768,13 +768,13 @@ class ContractPaymentResource(Resource):
             
         payment = ContractPayment(
             contract_id=contract_id,
-            payment_no=data.get('payment_no', f'PAY-{datetime.now().strftime("%Y%m%d%H%M%S")}'),
+            payment_no=data.get('payment_no', f'PAY-{naive_now().strftime("%Y%m%d%H%M%S")}'),
             payment_stage=data.get('payment_stage'),
             planned_amount=data.get('planned_amount'),
             actual_amount=data.get('actual_amount'),
             currency=data.get('currency', 'CNY'),
-            planned_date=datetime.fromisoformat(data['planned_date']) if data.get('planned_date') else None,
-            actual_date=datetime.fromisoformat(data['actual_date']) if data.get('actual_date') else None,
+            planned_date=parse_iso_date(data['planned_date']) if data.get('planned_date') else None,
+            actual_date=parse_iso_date(data['actual_date']) if data.get('actual_date') else None,
             payment_method=data.get('payment_method'),
             status=data.get('status', 'pending'),
             invoice_no=data.get('invoice_no'),
@@ -806,9 +806,9 @@ class ContractPaymentResource(Resource):
         if 'currency' in data:
             payment.currency = data['currency']
         if 'planned_date' in data:
-            payment.planned_date = datetime.fromisoformat(data['planned_date']) if data['planned_date'] else None
+            payment.planned_date = parse_iso_date(data['planned_date']) if data['planned_date'] else None
         if 'actual_date' in data:
-            payment.actual_date = datetime.fromisoformat(data['actual_date']) if data['actual_date'] else None
+            payment.actual_date = parse_iso_date(data['actual_date']) if data['actual_date'] else None
         if 'payment_method' in data:
             payment.payment_method = data['payment_method']
         if 'status' in data:
@@ -1228,8 +1228,8 @@ class ContractSiteDeliveryResource(Resource):
                 'site_code': delivery.site_code,
                 'equipment_type': delivery.equipment_type,
                 'quantity': delivery.quantity,
-                'planned_date': delivery.planned_date.isoformat() if delivery.planned_date else None,
-                'actual_date': delivery.actual_date.isoformat() if delivery.actual_date else None,
+                'planned_date': to_utc_iso(delivery.planned_date) if delivery.planned_date else None,
+                'actual_date': to_utc_iso(delivery.actual_date) if delivery.actual_date else None,
                 'status': delivery.status,
                 'location': delivery.location
             })
@@ -1391,7 +1391,6 @@ class ContractReviewResource(Resource):
 
         deadline = None
         if deadline_str:
-            from utils.time_utils import parse_iso_date
             try:
                 deadline = parse_iso_date(deadline_str)
             except Exception:

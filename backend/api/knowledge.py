@@ -9,6 +9,7 @@ from flask import Blueprint, request, jsonify, send_file, current_app
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from werkzeug.utils import secure_filename
 from datetime import datetime
+from utils.time_utils import to_utc_iso, naive_now, parse_iso_date
 from sqlalchemy import or_, func, desc
 from sqlalchemy.orm import joinedload, subqueryload
 from enhanced_app import db, KnowledgeCategory, KnowledgeArticle, KnowledgeAttachment, KnowledgeComment, KnowledgeFavorite, KnowledgeReadRecord, KnowledgeShare, KnowledgeVersion, KnowledgeLink, article_tags, User
@@ -874,8 +875,8 @@ def get_article_comments(art_id):
                 'block_id': comment.block_id,
                 'parent_id': comment.parent_id,
                 'is_resolved': bool(comment.is_resolved),
-                'created_at': comment.created_at.isoformat() if comment.created_at else None,
-                'updated_at': comment.updated_at.isoformat() if comment.updated_at else None,
+                'created_at': to_utc_iso(comment.created_at) if comment.created_at else None,
+                'updated_at': to_utc_iso(comment.updated_at) if comment.updated_at else None,
                 'replies': []
             }
             for reply in replies_list:
@@ -889,8 +890,8 @@ def get_article_comments(art_id):
                     'block_id': reply.block_id,
                     'parent_id': reply.parent_id,
                     'is_resolved': bool(reply.is_resolved),
-                    'created_at': reply.created_at.isoformat() if reply.created_at else None,
-                    'updated_at': reply.updated_at.isoformat() if reply.updated_at else None
+                    'created_at': to_utc_iso(reply.created_at) if reply.created_at else None,
+                    'updated_at': to_utc_iso(reply.updated_at) if reply.updated_at else None
                 })
             comments.append(comment_dict)
 
@@ -965,7 +966,7 @@ def create_article_comment(art_id):
                 'block_id': comment.block_id,
                 'parent_id': comment.parent_id,
                 'is_resolved': bool(comment.is_resolved),
-                'created_at': comment.created_at.isoformat() if comment.created_at else None
+                'created_at': to_utc_iso(comment.created_at) if comment.created_at else None
             }
         })
     except Exception as e:
@@ -2002,7 +2003,7 @@ def search_articles():
                 'category_path': art.category_path if hasattr(art, 'category_path') else art.category.name if art.category else '未分类',
                 'score': score,
                 'author_name': art.author_name,
-                'created_at': art.created_at.isoformat() if art.created_at else None,
+                'created_at': to_utc_iso(art.created_at) if art.created_at else None,
                 'view_count': art.view_count,
                 'comment_count': comment_count_map.get(art.id, 0)
             })
@@ -2076,7 +2077,7 @@ def get_statistics():
                 'total_views': total_views,
                 'total_likes': total_likes,
                 'hot_articles': [{'id': art.id, 'title': art.title, 'view_count': art.view_count or 0} for art in hot_articles],
-                'recent_articles': [{'id': art.id, 'title': art.title, 'updated_at': art.updated_at.isoformat() if art.updated_at else None} for art in recent_articles]
+                'recent_articles': [{'id': art.id, 'title': art.title, 'updated_at': to_utc_iso(art.updated_at) if art.updated_at else None} for art in recent_articles]
             }
         })
     except Exception as e:
@@ -2144,7 +2145,7 @@ def create_article_share(art_id):
 
         if expire_at:
             try:
-                expire_at = datetime.fromisoformat(expire_at.replace('Z', '+00:00'))
+                expire_at = parse_iso_date(expire_at)
             except:
                 expire_at = None
 
@@ -2202,8 +2203,8 @@ def get_article_shares(art_id):
                 'id': share.id,
                 'share_token': share.share_token,
                 'has_password': bool(share.password),
-                'created_at': share.created_at.isoformat() if share.created_at else None,
-                'expire_at': share.expire_at.isoformat() if share.expire_at else None,
+                'created_at': to_utc_iso(share.created_at) if share.created_at else None,
+                'expire_at': to_utc_iso(share.expire_at) if share.expire_at else None,
                 'allow_download': share.allow_download,
                 'view_count': share.view_count or 0,
                 'is_active': share.is_active
@@ -2228,7 +2229,7 @@ def access_shared_article(share_token):
         if not share:
             return jsonify({'success': False, 'error': '分享链接不存在或已失效'}), 404
 
-        if share.expire_at and share.expire_at < datetime.now():
+        if share.expire_at and share.expire_at < naive_now():
             return jsonify({'success': False, 'error': '分享链接已过期'}), 410
 
         password = request.args.get('password')
@@ -2255,7 +2256,7 @@ def access_shared_article(share_token):
                 'content': article.content,
                 'author': article.author_name or '未知',
                 'category': article.category.name if article.category else '未分类',
-                'updated_at': article.updated_at.isoformat() if article.updated_at else None
+                'updated_at': to_utc_iso(article.updated_at) if article.updated_at else None
             },
             'allow_download': share.allow_download
         })
@@ -2312,7 +2313,7 @@ def download_shared_article(share_token):
         if not share.allow_download:
             return jsonify({'success': False, 'error': '此分享链接不允许下载'}), 403
 
-        if share.expire_at and share.expire_at < datetime.now():
+        if share.expire_at and share.expire_at < naive_now():
             return jsonify({'success': False, 'error': '分享链接已过期'}), 410
 
         password = request.args.get('password')

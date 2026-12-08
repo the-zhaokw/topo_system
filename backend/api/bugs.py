@@ -8,16 +8,18 @@ import pandas as pd
 from io import BytesIO
 from flask import Blueprint, request, jsonify, send_file, make_response
 from datetime import datetime
-from utils.time_utils import now_china
+from utils.time_utils import naive_now, now_china, parse_iso_date
 from utils.api_response import clamp_pagination, pagination_meta
 from utils.bug_workflow import (
     STATUS_PERMISSION_CODES,
     apply_status_transition,
+    build_transition_field_changes,
     can_perform_status_transition,
     get_action_for_status,
     get_allowed_transitions,
     get_permission_for_status,
     get_status_label,
+    get_transition_reason_summary,
     normalize_status,
     validate_transition,
 )
@@ -106,12 +108,15 @@ def get_audit_log_model():
     return AuditLog
 
 
-def record_status_change(bug, old_status, new_status, current_user_id, current_user=None):
+def record_status_change(bug, old_status, new_status, current_user_id, current_user=None, data=None):
     """记录状态变更审计并发送站内通知；失败不影响主流程。"""
     logger = logging.getLogger(__name__)
     db = get_db()
     AuditLog = get_audit_log_model()
     details = f"Bug状态变更: {old_status} -> {new_status}, 标题: {bug.title}"
+    reason_summary = get_transition_reason_summary(data)
+    if reason_summary:
+        details = f"{details}，{reason_summary}"
 
     try:
         db.session.add(AuditLog(
@@ -522,7 +527,7 @@ def create_bug():
             deadline = datetime.strptime(data['deadline'], '%Y-%m-%d')
         except ValueError:
             try:
-                deadline = datetime.fromisoformat(data['deadline'].replace('Z', '+00:00'))
+                deadline = parse_iso_date(data['deadline'])
             except ValueError:
                 return jsonify({'success': False, 'message': '截止日期格式不正确', 'data': None}), 400
     
@@ -966,7 +971,7 @@ def update_bug(bug_id):
                         new_value_display = new_value.strftime('%Y-%m-%d')
                     except ValueError:
                         try:
-                            new_value = datetime.fromisoformat(data[field].replace('Z', '+00:00'))
+                            new_value = parse_iso_date(data[field])
                             new_value_display = new_value.strftime('%Y-%m-%d')
                         except ValueError:
                             new_value = None
@@ -1013,7 +1018,7 @@ def update_bug(bug_id):
                         bug.deadline = datetime.strptime(data[field], '%Y-%m-%d')
                     except ValueError:
                         try:
-                            bug.deadline = datetime.fromisoformat(data[field].replace('Z', '+00:00'))
+                            bug.deadline = parse_iso_date(data[field])
                         except ValueError:
                             bug.deadline = None
                 else:
@@ -1204,7 +1209,10 @@ def update_bug_status(bug_id):
     
     try:
         db.session.commit()
-        record_status_change(bug, old_status, new_status_value, current_user_id, current_user)
+        record_status_change(
+            bug, old_status, new_status_value, current_user_id, current_user,
+            data=transition_data
+        )
         
         # 如果状态变为resolved，发送邮件通知报告人
         if new_status_value == 'resolved' and old_status != 'resolved':
@@ -1257,13 +1265,10 @@ def update_bug_status(bug_id):
                 logger.error(f"发送Bug解决邮件通知失败: {str(e)}")
 
         import json
-        field_changes = [{
-            'field': 'status',
-            'field_label': '状态',
-            'old_value': old_status,
-            'new_value': new_status_value
-        }]
-        field_changes_json = json.dumps(field_changes, ensure_ascii=False)
+        field_changes_json = json.dumps(
+            build_transition_field_changes(old_status, new_status_value, transition_data),
+            ensure_ascii=False
+        )
 
         # 根据目标状态细分操作类型: 解决/关闭/重新打开
         status_action = get_action_for_status(new_status_value)
@@ -1422,7 +1427,10 @@ def transition_bug_status(bug_id):
                 'data': None
             }), 500
 
-        record_status_change(bug, old_status, new_status_lower, current_user_id, current_user)
+        record_status_change(
+            bug, old_status, new_status_lower, current_user_id, current_user,
+            data=transition_data
+        )
         
         # 如果状态变为resolved，发送邮件通知报告人
         if new_status_lower == 'resolved' and old_status != 'resolved':
@@ -1475,45 +1483,15 @@ def transition_bug_status(bug_id):
                 logger.error(f"发送Bug解决邮件通知失败: {str(e)}")
 
         import json
-        field_changes = [{
-            'field': 'status',
-            'field_label': '状态',
-            'old_value': old_status,
-            'new_value': new_status_lower
-        }]
-        
-        # 记录解决信息到 field_changes，确保状态时间线能完整显示历史解决信息
+        # 统一记录状态与原因字段，避免各流转入口遗漏必填原因
+        field_changes = build_transition_field_changes(old_status, new_status_lower, data)
         if new_status_lower == 'resolved':
-            if data.get('resolution'):
-                field_changes.append({
-                    'field': 'resolution',
-                    'field_label': '解决方案',
-                    'old_value': '',
-                    'new_value': data['resolution']
-                })
-            if data.get('resolution_version'):
-                field_changes.append({
-                    'field': 'resolution_version',
-                    'field_label': '解决版本',
-                    'old_value': '',
-                    'new_value': data['resolution_version']
-                })
             field_changes.append({
                 'field': 'resolved_by',
                 'field_label': '解决者',
                 'old_value': '',
                 'new_value': current_user.username if current_user else ''
             })
-        
-        # 记录重新打开原因到 field_changes
-        if new_status_lower == 'reopened' and data.get('reopen_reason'):
-            field_changes.append({
-                'field': 'reopen_reason',
-                'field_label': '重开原因',
-                'old_value': '',
-                'new_value': data['reopen_reason']
-            })
-        
         field_changes_json = json.dumps(field_changes, ensure_ascii=False)
 
         # 根据目标状态细分操作类型: 解决/关闭/重新打开
@@ -1808,7 +1786,7 @@ def export_bugs():
         df.to_excel(output, index=False, sheet_name='缺陷报告', engine='openpyxl')
         output.seek(0)
         
-        filename = f'缺陷报告_{datetime.now().strftime("%Y-%m-%d")}.xlsx'
+        filename = f'缺陷报告_{naive_now().strftime("%Y-%m-%d")}.xlsx'
         
         response = make_response(send_file(
             output,
@@ -2029,7 +2007,7 @@ def batch_update_bugs():
                             bug.deadline = datetime.strptime(value, '%Y-%m-%d')
                         except ValueError:
                             try:
-                                bug.deadline = datetime.fromisoformat(value.replace('Z', '+00:00'))
+                                bug.deadline = parse_iso_date(value)
                             except ValueError:
                                 bug.deadline = None
                     else:
@@ -2037,12 +2015,10 @@ def batch_update_bugs():
 
             if target_status and target_status != old_status:
                 apply_status_transition(bug, target_status, current_user_id, transition_data)
-                field_changes = [{
-                    'field': 'status',
-                    'field_label': '状态',
-                    'old_value': old_status,
-                    'new_value': target_status
-                }]
+                field_changes = build_transition_field_changes(
+                    old_status, target_status, updates
+                )
+                status_changes.append((bug, old_status, target_status))
                 db.session.add(Activity(
                     action=get_action_for_status(target_status),
                     description=f'批量状态变更: {old_status} -> {target_status}',
@@ -2065,7 +2041,7 @@ def batch_update_bugs():
         for changed_bug, changed_from, changed_to in status_changes:
             record_status_change(
                 changed_bug, changed_from, changed_to,
-                current_user_id, current_user
+                current_user_id, current_user, data=updates
             )
         current_app.logger.info(f"成功更新 {update_count} 个缺陷")
         

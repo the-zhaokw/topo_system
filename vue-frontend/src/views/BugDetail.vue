@@ -815,6 +815,8 @@ const statusTimeline = computed(() => {
 const showTransitionDialog = ref(false)
 const transitionLoading = ref(false)
 const allowedTransitions = ref([])
+// 后端明确返回过结果（含 4xx 拒绝）后，不再用前端配置回退，避免展示越权按钮
+const transitionsResolved = ref(false)
 const transitionForm = ref({
   newStatus: '',
   resolution: '',
@@ -827,7 +829,14 @@ const transitionForm = ref({
 const fetchTransitions = async () => {
   if (!bugId.value || isNaN(Number(bugId.value))) return
   const result = await bugStore.fetchTransitions(bugId.value)
-  allowedTransitions.value = result.success ? (result.data?.transitions || []) : []
+  if (result.success) {
+    allowedTransitions.value = result.data?.transitions || []
+    transitionsResolved.value = true
+    return
+  }
+  allowedTransitions.value = []
+  // 4xx 是后端明确的权限/数据拒绝；仅网络错误或 5xx 才允许前端回退
+  transitionsResolved.value = !!result.status && result.status < 500
 }
 
 const hasRequiredField = (field) => transitionForm.value.requiredFields.includes(field)
@@ -902,10 +911,10 @@ const canDelete = computed(() => {
   return bug.value.reported_by === currentUser.value?.id
 })
 
-// 可用的状态流转：优先使用后端配置，接口失败时回退到前端同款配置
+// 可用的状态流转：以后端为准；仅当后端不可用时回退到前端同款配置
 const availableTransitions = computed(() => {
   if (!bug.value?.id) return []
-  if (allowedTransitions.value.length > 0) return allowedTransitions.value
+  if (transitionsResolved.value) return allowedTransitions.value
   const user = currentUser.value
   if (!user) return []
   return getFallbackTransitions(bug.value.status).filter(transition => {
@@ -1154,9 +1163,10 @@ const confirmTransition = async () => {
         requestData[field] = transitionForm.value[field]
       }
     })
-    const response = await apiService.bugs.transitionBug(bugId.value, requestData)
-    
-    ElMessage.success(response.message || '状态变更成功')
+    await apiService.bugs.transitionBug(bugId.value, requestData)
+
+    // 响应拦截器已剥离外层 data，固定提示避免出现 undefined
+    ElMessage.success('状态变更成功')
     showTransitionDialog.value = false
     await fetchBugDetail() // 重新获取所有数据，包括活动记录
   } catch (error) {

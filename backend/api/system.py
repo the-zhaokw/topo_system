@@ -2,6 +2,7 @@
 
 from flask import Blueprint, request, jsonify, send_file
 from datetime import datetime, timezone
+from utils.time_utils import naive_now, to_utc_iso
 import os
 import shutil
 import json
@@ -110,7 +111,7 @@ def create_backup():
             os.makedirs(backup_dir, exist_ok=True)
             
             # 生成备份文件名
-            timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+            timestamp = naive_now().strftime('%Y%m%d_%H%M%S')
             backup_filename = f'topo_system_backup_{timestamp}.db'
             backup_path = os.path.join(backup_dir, backup_filename)
             
@@ -121,7 +122,7 @@ def create_backup():
                 'message': '数据库备份成功',
                 'backup_file': backup_filename,
                 'backup_path': backup_path,
-                'created_at': datetime.now().isoformat()
+                'created_at': to_utc_iso(naive_now())
             }), 201
             
     except Exception as e:

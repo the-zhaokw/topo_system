@@ -1,6 +1,6 @@
 from flask import Blueprint, request, jsonify
 from datetime import datetime
-from utils.time_utils import now_china
+from utils.time_utils import to_utc_iso, now_china
 from utils.api_response import clamp_pagination, pagination_meta, success_response, error_response
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from sqlalchemy.orm import joinedload
@@ -254,7 +254,7 @@ def get_projects():
                 'user_id': member.user_id,
                 'username': member.user.username if member.user else None,
                 'role': member.role,
-                'joined_at': member.join_date.isoformat() if member.join_date else None,
+                'joined_at': to_utc_iso(member.join_date) if member.join_date else None,
                 'first_name': member_first_name,
                 'last_name': member_last_name,
                 'department': member_department,
@@ -278,10 +278,10 @@ def get_projects():
             'owner_id': project.owner_id,
             'manager_id': project.manager_id,
             'manager_name': manager_name,
-            'start_date': project.start_date.isoformat() if project.start_date else None,
-            'end_date': project.end_date.isoformat() if project.end_date else None,
-            'created_at': project.created_at.isoformat() if project.created_at else None,
-            'updated_at': project.updated_at.isoformat() if project.updated_at else None,
+            'start_date': to_utc_iso(project.start_date) if project.start_date else None,
+            'end_date': to_utc_iso(project.end_date) if project.end_date else None,
+            'created_at': to_utc_iso(project.created_at) if project.created_at else None,
+            'updated_at': to_utc_iso(project.updated_at) if project.updated_at else None,
             'member_count': member_count,
             'members': members_data,
             'progress': project.progress,
@@ -377,7 +377,7 @@ def get_project(project_id):
             'user_id': member.user_id,
             'username': member.user.username if member.user else None,
             'role': member.role,
-            'joined_at': member.join_date.isoformat() if member.join_date else None,
+            'joined_at': to_utc_iso(member.join_date) if member.join_date else None,
             'first_name': member_first_name,
             'last_name': member_last_name,
             'department': member_department,
@@ -413,10 +413,10 @@ def get_project(project_id):
         'owner_name': owner_name,
         'manager_id': project.manager_id,
         'manager_name': manager_name,
-        'start_date': project.start_date.isoformat() if project.start_date else None,
-        'end_date': project.end_date.isoformat() if project.end_date else None,
-        'created_at': project.created_at.isoformat() if project.created_at else None,
-        'updated_at': project.updated_at.isoformat() if project.updated_at else None,
+        'start_date': to_utc_iso(project.start_date) if project.start_date else None,
+        'end_date': to_utc_iso(project.end_date) if project.end_date else None,
+        'created_at': to_utc_iso(project.created_at) if project.created_at else None,
+        'updated_at': to_utc_iso(project.updated_at) if project.updated_at else None,
         'progress': project.progress,
         'current_stage': project.current_stage,
         'quality': project.quality,
@@ -1053,8 +1053,8 @@ def update_project(project_id):
                     'resources': project.resources,
                     'cost': convert_cost_to_string(project.cost),
                     'progress': project.progress,
-                    'start_date': project.start_date.isoformat() if project.start_date else None,
-                    'end_date': project.end_date.isoformat() if project.end_date else None,
+                    'start_date': to_utc_iso(project.start_date) if project.start_date else None,
+                    'end_date': to_utc_iso(project.end_date) if project.end_date else None,
                     'manager_id': project.manager_id
                 }
             }
@@ -1114,7 +1114,7 @@ def get_project_members(project_id):
             'user_id': member.user_id,
             'username': member.user.username if member.user else None,
             'role': member.role,
-            'joined_at': member.join_date.isoformat() if member.join_date else None,
+            'joined_at': to_utc_iso(member.join_date) if member.join_date else None,
             'first_name': member_first_name,
             'last_name': member_last_name,
             'department': member_department,
@@ -1449,7 +1449,7 @@ def delete_project(project_id):
                 'status': bug.status.value if hasattr(bug.status, 'value') else str(bug.status),
                 'priority': bug.priority.value if hasattr(bug.priority, 'value') else str(bug.priority),
                 'severity': bug.severity.value if hasattr(bug.severity, 'value') else str(bug.severity),
-                'created_at': bug.created_at.isoformat() if bug.created_at else None
+                'created_at': to_utc_iso(bug.created_at) if bug.created_at else None
             })
 
         # 如果有关联Bug，返回列表供前端显示

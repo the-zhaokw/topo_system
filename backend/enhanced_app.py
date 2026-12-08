@@ -3,6 +3,7 @@ from flask_jwt_extended import jwt_required, get_jwt_identity, create_access_tok
 from flask_cors import CORS
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
+from utils.time_utils import naive_now, to_utc_iso
 import logging
 import os
 import json
@@ -100,10 +101,8 @@ app.json.ensure_ascii = False
 class CustomJSONProvider(app.json_provider_class):
     def default(self, obj):
         if isinstance(obj, datetime):
-            # 统一输出 UTC：naive 视为 UTC，aware 先转换到 UTC，全部带 Z
-            if obj.tzinfo is None:
-                return obj.isoformat() + 'Z'
-            return obj.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
+            # 数据库中统一存北京时间 naive datetime，输出时转为 UTC
+            return to_utc_iso(obj)
         return super().default(obj)
 
 app.json_provider_class = CustomJSONProvider
@@ -473,8 +472,8 @@ class User(db.Model):
     work_language = Column(String(50))  # 工作语言
     avatar = Column(String(255))  # 头像
     status = Column(String(20), default='online')  # 用户设置的状态: online, busy, away, offline
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
     last_login = Column(DateTime)  # 记录上次登录时间
     last_activity = Column(DateTime)  # 记录最后活动时间，用于判断用户是否在线
     email_notification_enabled = Column(Boolean, default=True)  # 是否启用邮箱通知
@@ -616,7 +615,7 @@ class User(db.Model):
         
         # 检查最后活动时间
         if self.last_activity:
-            five_minutes_ago = datetime.utcnow() - timedelta(minutes=5)
+            five_minutes_ago = naive_now() - timedelta(minutes=5)
             if self.last_activity >= five_minutes_ago:
                 # 用户在5分钟内有活动，返回用户设置的状态
                 return self.status or 'online'
@@ -626,7 +625,7 @@ class User(db.Model):
 
     def update_activity(self):
         """更新用户最后活动时间"""
-        self.last_activity = datetime.utcnow()
+        self.last_activity = naive_now()
 
     # ==================== 大功能模块（侧边栏一级菜单）可见性 ====================
     def get_accessible_modules(self):
@@ -688,16 +687,16 @@ class Department(db.Model):
     id = Column(Integer, primary_key=True)
     name = Column(String(100), unique=True, nullable=False)
     description = Column(Text)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
     
     def to_dict(self):
         return {
             'id': self.id,
             'name': self.name,
             'description': self.description,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
 
 class Position(db.Model):
@@ -710,8 +709,8 @@ class Position(db.Model):
     permissions = Column(Text, default='[]')
     is_admin = Column(Boolean, default=False)
     is_manager = Column(Boolean, default=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
     
     def to_dict(self):
         return {
@@ -721,8 +720,8 @@ class Position(db.Model):
             'permissions': self.permissions,
             'is_admin': self.is_admin,
             'is_manager': self.is_manager,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
 
 class PersonalTask(db.Model):
@@ -754,8 +753,8 @@ class PersonalTask(db.Model):
     completed = Column(Boolean, default=False)
     started_at = Column(DateTime)
     completed_at = Column(DateTime)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
 
     # 关系定义
     subtasks = db.relationship('PersonalTask', backref=db.backref('parent', remote_side=[id]),
@@ -786,10 +785,10 @@ class PersonalTask(db.Model):
             'order_index': self.order_index,
             'reminder_config': json.loads(self.reminder_config) if self.reminder_config else None,
             'completed': self.completed,
-            'started_at': self.started_at.isoformat() if self.started_at else None,
-            'completed_at': self.completed_at.isoformat() if self.completed_at else None,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+            'started_at': to_utc_iso(self.started_at) if self.started_at else None,
+            'completed_at': to_utc_iso(self.completed_at) if self.completed_at else None,
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None,
             'subtask_count': self.subtasks.count() if self.subtasks else 0,
             'completed_subtasks': self.subtasks.filter_by(completed=True).count() if self.subtasks else 0
         }
@@ -807,7 +806,7 @@ class FocusSession(db.Model):
     started_at = Column(DateTime, nullable=False)
     ended_at = Column(DateTime)
     completed = Column(Boolean, default=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
 
     def to_dict(self):
         return {
@@ -817,10 +816,10 @@ class FocusSession(db.Model):
             'focus_type': self.focus_type,
             'planned_duration': self.planned_duration,
             'actual_duration': self.actual_duration,
-            'started_at': self.started_at.isoformat() if self.started_at else None,
-            'ended_at': self.ended_at.isoformat() if self.ended_at else None,
+            'started_at': to_utc_iso(self.started_at) if self.started_at else None,
+            'ended_at': to_utc_iso(self.ended_at) if self.ended_at else None,
             'completed': self.completed,
-            'created_at': self.created_at.isoformat() if self.created_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None
         }
 
 class HabitRecord(db.Model):
@@ -833,17 +832,17 @@ class HabitRecord(db.Model):
     completed_date = Column(Date, nullable=False)
     duration_minutes = Column(Integer)
     note = Column(String(200))
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
 
     def to_dict(self):
         return {
             'id': self.id,
             'user_id': self.user_id,
             'task_id': self.task_id,
-            'completed_date': self.completed_date.isoformat() if self.completed_date else None,
+            'completed_date': to_utc_iso(self.completed_date) if self.completed_date else None,
             'duration_minutes': self.duration_minutes,
             'note': self.note,
-            'created_at': self.created_at.isoformat() if self.created_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None
         }
 
 class PlanTemplate(db.Model):
@@ -858,8 +857,8 @@ class PlanTemplate(db.Model):
     template_type = Column(String(20), default='daily')  # daily/weekly/project
     tasks_template = Column(Text, nullable=False)  # JSON格式: 任务模板列表
     is_default = Column(Boolean, default=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
 
     def to_dict(self):
         return {
@@ -870,8 +869,8 @@ class PlanTemplate(db.Model):
             'template_type': self.template_type,
             'tasks_template': json.loads(self.tasks_template) if self.tasks_template else [],
             'is_default': self.is_default,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
 
 class ReviewRecord(db.Model):
@@ -901,8 +900,8 @@ class ReviewRecord(db.Model):
     lessons_learned = Column(Text)  # 经验教训
     next_week_plan = Column(Text)  # 下周计划
 
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
 
     def to_dict(self):
         return {
@@ -925,8 +924,8 @@ class ReviewRecord(db.Model):
             'challenges': self.challenges,
             'lessons_learned': self.lessons_learned,
             'next_week_plan': self.next_week_plan,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
 
 class PersonalSettings(db.Model):
@@ -942,8 +941,8 @@ class PersonalSettings(db.Model):
     work_streak_alert = Column(Integer, default=60)
     custom_tags = Column(String(500))
     tag_colors = Column(Text)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
 
     def to_dict(self):
         import json
@@ -963,8 +962,8 @@ class PersonalSettings(db.Model):
             'work_streak_alert': self.work_streak_alert,
             'custom_tags': self.custom_tags.split(',') if self.custom_tags else [],
             'tag_colors': tag_colors_dict,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
 
 # 定义Project模型（在模块级别定义）
@@ -980,8 +979,8 @@ class Project(db.Model):
     start_date = Column(DateTime)
     end_date = Column(DateTime)
     created_by = Column(Integer, ForeignKey('users.id'))
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
     owner_id = Column(Integer, ForeignKey('users.id'))
     manager_id = Column(Integer, ForeignKey('users.id'))
     progress = Column(Integer, default=0)
@@ -1019,11 +1018,11 @@ class Project(db.Model):
             'code': self.code,
             'description': self.description,
             'status': self.status,
-            'start_date': self.start_date.isoformat() if self.start_date else None,
-            'end_date': self.end_date.isoformat() if self.end_date else None,
+            'start_date': to_utc_iso(self.start_date) if self.start_date else None,
+            'end_date': to_utc_iso(self.end_date) if self.end_date else None,
             'created_by': self.created_by,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None,
             'owner_id': self.owner_id,
             'manager_id': self.manager_id,
             'progress': self.progress,
@@ -1062,7 +1061,7 @@ class ProjectMember(db.Model):
     project_id = Column(Integer, ForeignKey('projects.id'), nullable=False)
     user_id = Column(Integer, ForeignKey('users.id'), nullable=False)
     role = Column(String(50), default='member')
-    join_date = Column(DateTime, default=datetime.utcnow)
+    join_date = Column(DateTime, default=naive_now)
 
     # 关系
     project = relationship("Project", back_populates="members")
@@ -1080,18 +1079,18 @@ class WorkCalendar(db.Model):
     is_working_day = Column(Boolean, default=True)  # 是否工作日
     is_holiday = Column(Boolean, default=False)  # 是否节假日
     note = Column(String(255))  # 备注
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
     
     def to_dict(self):
         return {
             'id': self.id,
-            'date': self.date.isoformat() if self.date else None,
+            'date': to_utc_iso(self.date) if self.date else None,
             'is_working_day': self.is_working_day,
             'is_holiday': self.is_holiday,
             'note': self.note,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
 
 # 班次模型
@@ -1109,8 +1108,8 @@ class ShiftSchedule(db.Model):
     is_active = Column(Boolean, default=True)  # 是否启用
     days_of_week = Column(String(20), default='')  # 逗号分隔的星期几，如 "1,2,4"
     description = Column(Text)  # 班次描述
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
 
     def to_dict(self):
         return {
@@ -1124,8 +1123,8 @@ class ShiftSchedule(db.Model):
             'is_active': self.is_active,
             'days_of_week': self.days_of_week or '',
             'description': self.description,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
 
 # 用户班次分配模型
@@ -1138,8 +1137,8 @@ class UserShift(db.Model):
     shift_id = Column(Integer, ForeignKey('shift_schedules.id'), nullable=False)  # 班次ID
     effective_date = Column(DateTime, nullable=False)  # 生效日期
     expire_date = Column(DateTime)  # 过期日期
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
     
     # 关系
     user = relationship("User")
@@ -1150,10 +1149,10 @@ class UserShift(db.Model):
             'id': self.id,
             'user_id': self.user_id,
             'shift_id': self.shift_id,
-            'effective_date': self.effective_date.isoformat() if self.effective_date else None,
-            'expire_date': self.expire_date.isoformat() if self.expire_date else None,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'effective_date': to_utc_iso(self.effective_date) if self.effective_date else None,
+            'expire_date': to_utc_iso(self.expire_date) if self.expire_date else None,
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
 
 # 考勤记录模型
@@ -1176,8 +1175,8 @@ class AttendanceRecord(db.Model):
     late_minutes = Column(Integer, default=0)  # 迟到分钟数
     early_leave_minutes = Column(Integer, default=0)  # 早退分钟数
     note = Column(Text)  # 备注
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
     
     # 关系
     user = relationship("User")
@@ -1186,12 +1185,12 @@ class AttendanceRecord(db.Model):
         return {
             'id': self.id,
             'user_id': self.user_id,
-            'record_date': self.record_date.isoformat() if self.record_date else None,
+            'record_date': to_utc_iso(self.record_date) if self.record_date else None,
             'status': self.status.value if hasattr(self.status, 'value') else str(self.status),
-            'clock_in_time': self.clock_in_time.isoformat() if self.clock_in_time else None,
+            'clock_in_time': to_utc_iso(self.clock_in_time) if self.clock_in_time else None,
             'clock_in_ip': self.clock_in_ip,
             'clock_in_location': self.clock_in_location,
-            'clock_out_time': self.clock_out_time.isoformat() if self.clock_out_time else None,
+            'clock_out_time': to_utc_iso(self.clock_out_time) if self.clock_out_time else None,
             'clock_out_ip': self.clock_out_ip,
             'clock_out_location': self.clock_out_location,
             'work_hours': self.work_hours,
@@ -1199,8 +1198,8 @@ class AttendanceRecord(db.Model):
             'late_minutes': self.late_minutes,
             'early_leave_minutes': self.early_leave_minutes,
             'note': self.note,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
 
 # 月度考勤确认单发送记录
@@ -1220,8 +1219,8 @@ class AttendanceConfirmation(db.Model):
     error_message = Column(Text)  # 失败原因
     sent_by = Column(Integer, ForeignKey('users.id'))  # 发送人ID
     sent_at = Column(DateTime)  # 发送时间
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
 
     # 关系
     user = relationship("User", foreign_keys=[user_id])
@@ -1238,9 +1237,9 @@ class AttendanceConfirmation(db.Model):
             'status': self.status,
             'error_message': self.error_message,
             'sent_by': self.sent_by,
-            'sent_at': self.sent_at.isoformat() if self.sent_at else None,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'sent_at': to_utc_iso(self.sent_at) if self.sent_at else None,
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
 
 # 请假申请模型
@@ -1263,8 +1262,8 @@ class LeaveApplication(db.Model):
     approval_levels = Column(Text)  # 审批层级配置JSON，如 [{"level":1,"approver_id":5,"status":"approved"},{"level":2,"approver_id":8,"status":"pending"}]
     emergency_flag = Column(Boolean, default=False)  # 是否紧急
     attachment_path = Column(String(500))  # 附件路径
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
     
     # 关系
     user = relationship("User", foreign_keys=[user_id])
@@ -1286,20 +1285,20 @@ class LeaveApplication(db.Model):
         return {
             'id': self.id,
             'user_id': self.user_id,
-            'start_date': self.start_date.isoformat() if self.start_date else None,
-            'end_date': self.end_date.isoformat() if self.end_date else None,
+            'start_date': to_utc_iso(self.start_date) if self.start_date else None,
+            'end_date': to_utc_iso(self.end_date) if self.end_date else None,
             'leave_type': self.leave_type,
             'days': self.days,
             'reason': self.reason,
             'status': self.status.value if hasattr(self.status, 'value') else str(self.status),
             'approver_id': self.approver_id,
-            'approved_at': self.approved_at.isoformat() if self.approved_at else None,
+            'approved_at': to_utc_iso(self.approved_at) if self.approved_at else None,
             'current_approver_level': self.current_approver_level or 1,
             'approval_levels': approval_levels_list,
             'emergency_flag': self.emergency_flag or False,
             'attachment_path': self.attachment_path,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
 
 # 加班申请模型
@@ -1318,8 +1317,8 @@ class OvertimeApplication(db.Model):
     approver_id = Column(Integer, ForeignKey('users.id'))  # 审批人ID
     approved_at = Column(DateTime)  # 审批时间
     rejection_reason = Column(Text)  # 拒绝原因
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
     
     # 关系
     user = relationship("User", foreign_keys=[user_id])
@@ -1329,16 +1328,16 @@ class OvertimeApplication(db.Model):
         return {
             'id': self.id,
             'user_id': self.user_id,
-            'date': self.date.isoformat() if self.date else None,
+            'date': to_utc_iso(self.date) if self.date else None,
             'start_time': self.start_time,
             'end_time': self.end_time,
             'reason': self.reason,
             'status': self.status.value if hasattr(self.status, 'value') else str(self.status),
             'compensation_type': self.compensation_type or 'leave',
             'approver_id': self.approver_id,
-            'approved_at': self.approved_at.isoformat() if self.approved_at else None,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'approved_at': to_utc_iso(self.approved_at) if self.approved_at else None,
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
 
 # 考勤异常模型
@@ -1354,8 +1353,8 @@ class AttendanceException(db.Model):
     status = Column(String(20), default="pending", nullable=False)  # 审批状态
     approver_id = Column(Integer, ForeignKey('users.id'))  # 审批人ID
     approved_at = Column(DateTime)  # 审批时间
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
     
     # 关系
     user = relationship("User", foreign_keys=[user_id])
@@ -1365,14 +1364,14 @@ class AttendanceException(db.Model):
         return {
             'id': self.id,
             'user_id': self.user_id,
-            'record_date': self.record_date.isoformat() if self.record_date else None,
+            'record_date': to_utc_iso(self.record_date) if self.record_date else None,
             'exception_type': self.exception_type,
             'reason': self.reason,
             'status': self.status.value if hasattr(self.status, 'value') else str(self.status),
             'approver_id': self.approver_id,
-            'approved_at': self.approved_at.isoformat() if self.approved_at else None,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'approved_at': to_utc_iso(self.approved_at) if self.approved_at else None,
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
 
 # 定义 Bug 相关模型
@@ -1390,8 +1389,8 @@ class Bug(db.Model):
     reported_by = Column(Integer, ForeignKey('users.id'), nullable=False)  # 报告人ID
     assigned_to = Column(Integer, ForeignKey('users.id'))  # 分配给ID
     resolved_by = Column(Integer, ForeignKey('users.id'))  # 解决者ID
-    created_at = Column(DateTime, default=datetime.utcnow)  # 创建时间
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)  # 更新时间
+    created_at = Column(DateTime, default=naive_now)  # 创建时间
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)  # 更新时间
     resolved_at = Column(DateTime)  # 解决时间
     closed_at = Column(DateTime)  # 关闭时间
     
@@ -1448,10 +1447,10 @@ class Bug(db.Model):
             'reported_by': self.reported_by,
             'assigned_to': self.assigned_to,
             'resolved_by': self.resolved_by,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
-            'resolved_at': self.resolved_at.isoformat() if self.resolved_at else None,
-            'closed_at': self.closed_at.isoformat() if self.closed_at else None,
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None,
+            'resolved_at': to_utc_iso(self.resolved_at) if self.resolved_at else None,
+            'closed_at': to_utc_iso(self.closed_at) if self.closed_at else None,
             'version': self.version,
             'tags': self.tags,
             'issue_type': self.issue_type,
@@ -1478,8 +1477,8 @@ class Bug(db.Model):
             'customer_mr_number': self.customer_mr_number,
             'plan_resolve_version': self.plan_resolve_version,
             'resolve_build': self.resolve_build,
-            'deadline': self.deadline.isoformat() if self.deadline else None,
-            'verified_at': self.verified_at.isoformat() if self.verified_at else None,
+            'deadline': to_utc_iso(self.deadline) if self.deadline else None,
+            'verified_at': to_utc_iso(self.verified_at) if self.verified_at else None,
             'verified_by': self.verified_by
         }
 
@@ -1491,8 +1490,8 @@ class Comment(db.Model):
     id = Column(Integer, primary_key=True)
     content = Column(Text, nullable=False)  # 评论内容
     created_by = Column(Integer, ForeignKey('users.id'), nullable=False)  # 创建人ID
-    created_at = Column(DateTime, default=datetime.utcnow)  # 创建时间
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)  # 更新时间
+    created_at = Column(DateTime, default=naive_now)  # 创建时间
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)  # 更新时间
     
     # 多态关联
     commentable_type = Column(String(50), nullable=False)  # 评论对象类型（bug或task）
@@ -1506,8 +1505,8 @@ class Comment(db.Model):
             'id': self.id,
             'content': self.content,
             'created_by': self.created_by,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None,
             'commentable_type': self.commentable_type,
             'commentable_id': self.commentable_id,
             'author_name': self.creator.username if self.creator else None
@@ -1525,7 +1524,7 @@ class Attachment(db.Model):
     mime_type = Column(String(100))  # MIME类型
     uploaded_by = Column(Integer, ForeignKey('users.id'), nullable=False)  # 上传人ID
     created_by = Column(Integer, ForeignKey('users.id'), nullable=False)  # 创建者ID
-    created_at = Column(DateTime, default=datetime.utcnow)  # 创建时间
+    created_at = Column(DateTime, default=naive_now)  # 创建时间
     
     # 多态关联
     attachable_type = Column(String(50), nullable=False)  # 附件对象类型（bug、task等）
@@ -1547,7 +1546,7 @@ class Attachment(db.Model):
             'name': self.filename,
             'size': self.file_size,
             'url': self.file_path,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
             'attachable_type': self.attachable_type,
             'attachable_id': self.attachable_id
         }
@@ -1561,7 +1560,7 @@ class Activity(db.Model):
     action = Column(String(50), nullable=False)  # 活动类型
     description = Column(Text, nullable=False)  # 活动描述
     performed_by = Column(Integer, ForeignKey('users.id'), nullable=False)  # 执行人员ID
-    created_at = Column(DateTime, default=datetime.utcnow)  # 创建时间
+    created_at = Column(DateTime, default=naive_now)  # 创建时间
     
     # 多态关联
     target_type = Column(String(50), nullable=False)  # 目标对象类型（bug、task等）
@@ -1579,7 +1578,7 @@ class Activity(db.Model):
             'action': self.action,
             'description': self.description,
             'performed_by': self.performed_by,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
             'target_type': self.target_type,
             'target_id': self.target_id,
             'field_changes': self.field_changes
@@ -1612,8 +1611,8 @@ class ProjectLog(db.Model):
     log_type = Column(String(50), default=ProjectLogType.GENERAL.value)
     status = Column(String(50), default=ProjectLogStatus.DRAFT.value)
     created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
     logged_at = Column(DateTime)
     start_date = Column(Date)
     end_date = Column(Date)
@@ -1630,11 +1629,11 @@ class ProjectLog(db.Model):
             'log_type': self.log_type,
             'status': self.status,
             'created_by': self.created_by,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
-            'logged_at': self.logged_at.isoformat() if self.logged_at else None,
-            'start_date': self.start_date.isoformat() if self.start_date else None,
-            'end_date': self.end_date.isoformat() if self.end_date else None,
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None,
+            'logged_at': to_utc_iso(self.logged_at) if self.logged_at else None,
+            'start_date': to_utc_iso(self.start_date) if self.start_date else None,
+            'end_date': to_utc_iso(self.end_date) if self.end_date else None,
             'creator_name': self.creator.username if self.creator else None,
             'project_name': self.project.name if self.project else None
         }
@@ -1723,8 +1722,8 @@ class Risk(db.Model):
     related_task_id = Column(Integer)  # 相关任务ID（Task模型不存在，移除ForeignKey约束）
 
     created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
 
     project = relationship("Project", backref="risks")
     identifier = relationship("User", foreign_keys=[identified_by], backref="identified_risks")
@@ -1759,18 +1758,18 @@ class Risk(db.Model):
             'mitigation_strategy': self.mitigation_strategy,
             'contingency_plan': self.contingency_plan,
             'resolution': self.resolution,
-            'identified_date': self.identified_date.isoformat() if self.identified_date else None,
-            'due_date': self.due_date.isoformat() if self.due_date else None,
-            'resolved_date': self.resolved_date.isoformat() if self.resolved_date else None,
-            'closed_date': self.closed_date.isoformat() if self.closed_date else None,
+            'identified_date': to_utc_iso(self.identified_date) if self.identified_date else None,
+            'due_date': to_utc_iso(self.due_date) if self.due_date else None,
+            'resolved_date': to_utc_iso(self.resolved_date) if self.resolved_date else None,
+            'closed_date': to_utc_iso(self.closed_date) if self.closed_date else None,
             'trigger_condition': self.trigger_condition,
             'indicator': self.indicator,
             'related_risk_id': self.related_risk_id,
             'related_bug_id': self.related_bug_id,
             'related_task_id': self.related_task_id,
             'created_by': self.created_by,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None,
             'identifier_name': self.identifier.username if self.identifier else None,
             'assignee_name': self.assignee.username if self.assignee else None,
             'creator_name': self.creator.username if self.creator else None,
@@ -1790,8 +1789,8 @@ class MaterialCategory(db.Model):
     description = Column(Text)  # 分类描述
     parent_id = Column(Integer, ForeignKey('material_categories.id'))  # 父分类ID
     level = Column(Integer, default=1)  # 分类级别
-    created_at = Column(DateTime, default=datetime.utcnow)  # 创建时间
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)  # 更新时间
+    created_at = Column(DateTime, default=naive_now)  # 创建时间
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)  # 更新时间
     
     # 关系
     parent = relationship("MaterialCategory", remote_side=[id], backref="children")
@@ -1805,8 +1804,8 @@ class MaterialCategory(db.Model):
             'description': self.description,
             'parent_id': self.parent_id,
             'level': self.level,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
 
 # 物料主数据模型
@@ -1827,8 +1826,8 @@ class Material(db.Model):
     unit_cost = Column(Float, default=0.0)  # 默认单位成本
     status = Column(String(20), default='active')  # 状态
     created_by = Column(Integer, ForeignKey('users.id'))  # 创建人ID
-    created_at = Column(DateTime, default=datetime.utcnow)  # 创建时间
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)  # 更新时间
+    created_at = Column(DateTime, default=naive_now)  # 创建时间
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)  # 更新时间
     
     # 关系
     creator = relationship("User", foreign_keys=[created_by])
@@ -1852,8 +1851,8 @@ class Material(db.Model):
             'unit_cost': self.unit_cost,
             'status': self.status,
             'created_by': self.created_by,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
 
 # 仓库模型
@@ -1870,8 +1869,8 @@ class Warehouse(db.Model):
     description = Column(Text)  # 仓库描述
     status = Column(String(20), default='active')  # 状态
     created_by = Column(Integer, ForeignKey('users.id'))  # 创建人ID
-    created_at = Column(DateTime, default=datetime.utcnow)  # 创建时间
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)  # 更新时间
+    created_at = Column(DateTime, default=naive_now)  # 创建时间
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)  # 更新时间
     
     # 关系
     creator = relationship("User", foreign_keys=[created_by])
@@ -1889,8 +1888,8 @@ class Warehouse(db.Model):
             'description': self.description,
             'status': self.status,
             'created_by': self.created_by,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
 
 # 库位模型
@@ -1910,8 +1909,8 @@ class Location(db.Model):
     type = Column(String(20))  # 库位类型
     status = Column(String(20), default='active')  # 状态
     description = Column(Text)  # 库位描述
-    created_at = Column(DateTime, default=datetime.utcnow)  # 创建时间
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)  # 更新时间
+    created_at = Column(DateTime, default=naive_now)  # 创建时间
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)  # 更新时间
     
     # 关系
     inventories = relationship("Inventory", backref="location", cascade="all, delete-orphan")
@@ -1930,8 +1929,8 @@ class Location(db.Model):
             'type': self.type,
             'status': self.status,
             'description': self.description,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
 
 # 库存模型
@@ -1948,8 +1947,8 @@ class Inventory(db.Model):
     total_cost = Column(Float, default=0.0)  # 总成本
     available_quantity = Column(Float, default=0.0)  # 可用数量
     locked_quantity = Column(Float, default=0.0)  # 锁定数量
-    created_at = Column(DateTime, default=datetime.utcnow)  # 创建时间
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)  # 更新时间
+    created_at = Column(DateTime, default=naive_now)  # 创建时间
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)  # 更新时间
     
     def to_dict(self):
         return {
@@ -1962,8 +1961,8 @@ class Inventory(db.Model):
             'total_cost': self.total_cost,
             'available_quantity': self.available_quantity,
             'locked_quantity': self.locked_quantity,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
 
 # 序列号模型
@@ -1978,8 +1977,8 @@ class SerialNumber(db.Model):
     warehouse_id = Column(Integer, ForeignKey('warehouses.id'))  # 仓库ID
     location_id = Column(Integer, ForeignKey('locations.id'))  # 库位ID
     transaction_id = Column(Integer, ForeignKey('inventory_transactions.id'))  # 交易ID
-    created_at = Column(DateTime, default=datetime.utcnow)  # 创建时间
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)  # 更新时间
+    created_at = Column(DateTime, default=naive_now)  # 创建时间
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)  # 更新时间
     
     # 关系
     warehouse = relationship("Warehouse")
@@ -1994,8 +1993,8 @@ class SerialNumber(db.Model):
             'warehouse_id': self.warehouse_id,
             'location_id': self.location_id,
             'transaction_id': self.transaction_id,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
 
 # 库存交易模型
@@ -2004,7 +2003,7 @@ class InventoryTransaction(db.Model):
     __table_args__ = {'extend_existing': True}
 
     id = Column(Integer, primary_key=True)
-    transaction_date = Column(DateTime, default=datetime.utcnow)  # 交易日期
+    transaction_date = Column(DateTime, default=naive_now)  # 交易日期
     transaction_type = Column(String(20), nullable=False)  # 交易类型
     reference_no = Column(String(50))  # 参考单据号
     material_id = Column(Integer, ForeignKey('materials.id'))  # 物料ID
@@ -2016,8 +2015,8 @@ class InventoryTransaction(db.Model):
     status = Column(String(20), default='completed')  # 交易状态
     remarks = Column(Text)  # 备注
     created_by = Column(Integer, ForeignKey('users.id'))  # 创建人ID
-    created_at = Column(DateTime, default=datetime.utcnow)  # 创建时间
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)  # 更新时间
+    created_at = Column(DateTime, default=naive_now)  # 创建时间
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)  # 更新时间
     
     # 关系
     material = relationship("Material")
@@ -2029,7 +2028,7 @@ class InventoryTransaction(db.Model):
     def to_dict(self):
         return {
             'id': self.id,
-            'transaction_date': self.transaction_date.isoformat() if self.transaction_date else None,
+            'transaction_date': to_utc_iso(self.transaction_date) if self.transaction_date else None,
             'transaction_type': self.transaction_type,
             'reference_no': self.reference_no,
             'material_id': self.material_id,
@@ -2041,8 +2040,8 @@ class InventoryTransaction(db.Model):
             'status': self.status,
             'remarks': self.remarks,
             'created_by': self.created_by,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
 
 # 物料关系模型
@@ -2056,8 +2055,8 @@ class MaterialRelationship(db.Model):
     relationship_type = Column(String(50), nullable=False)  # 关系类型
     quantity = Column(Float, default=1.0)  # 数量关系
     description = Column(Text)  # 关系描述
-    created_at = Column(DateTime, default=datetime.utcnow)  # 创建时间
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)  # 更新时间
+    created_at = Column(DateTime, default=naive_now)  # 创建时间
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)  # 更新时间
     
     def to_dict(self):
         return {
@@ -2067,8 +2066,8 @@ class MaterialRelationship(db.Model):
             'relationship_type': self.relationship_type,
             'quantity': self.quantity,
             'description': self.description,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
 
 # 库存盘点模型
@@ -2079,7 +2078,7 @@ class InventoryCheck(db.Model):
     id = Column(Integer, primary_key=True)
     check_no = Column(String(50), unique=True, nullable=False)  # 盘点单号
     check_number = Column(String(50), unique=True)  # 兼容盘点API的单号字段
-    check_date = Column(DateTime, default=datetime.utcnow)  # 盘点日期
+    check_date = Column(DateTime, default=naive_now)  # 盘点日期
     warehouse_id = Column(Integer, ForeignKey('warehouses.id'))  # 仓库ID
     check_type = Column(String(20), default='full')  # full全盘 / cycle循环盘点
     status = Column(String(20), default='pending')  # 盘点状态
@@ -2091,8 +2090,8 @@ class InventoryCheck(db.Model):
     variance_amount = Column(Float, default=0.0)  # 差异金额
     checked_by = Column(Integer, ForeignKey('users.id'))  # 盘点人ID
     approved_by = Column(Integer, ForeignKey('users.id'))  # 审核人ID
-    created_at = Column(DateTime, default=datetime.utcnow)  # 创建时间
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)  # 更新时间
+    created_at = Column(DateTime, default=naive_now)  # 创建时间
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)  # 更新时间
     
     # 关系
     warehouse = relationship("Warehouse")
@@ -2105,20 +2104,20 @@ class InventoryCheck(db.Model):
             'id': self.id,
             'check_no': self.check_no,
             'check_number': self.check_number,
-            'check_date': self.check_date.isoformat() if self.check_date else None,
+            'check_date': to_utc_iso(self.check_date) if self.check_date else None,
             'warehouse_id': self.warehouse_id,
             'check_type': self.check_type,
             'status': self.status,
             'total_items': self.total_items,
             'checked_items': self.checked_items,
-            'completed_at': self.completed_at.isoformat() if self.completed_at else None,
+            'completed_at': to_utc_iso(self.completed_at) if self.completed_at else None,
             'total_quantity': self.total_quantity,
             'variance_quantity': self.variance_quantity,
             'variance_amount': self.variance_amount,
             'checked_by': self.checked_by,
             'approved_by': self.approved_by,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
 
 # 库存盘点明细模型
@@ -2141,8 +2140,8 @@ class InventoryCheckDetail(db.Model):
     variance_amount = Column(Float, default=0.0)  # 差异金额
     reason = Column(Text)  # 差异原因
     status = Column(String(20), default='pending')  # 处理状态
-    created_at = Column(DateTime, default=datetime.utcnow)  # 创建时间
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)  # 更新时间
+    created_at = Column(DateTime, default=naive_now)  # 创建时间
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)  # 更新时间
     
     # 关系
     material = relationship("Material")
@@ -2160,14 +2159,14 @@ class InventoryCheckDetail(db.Model):
             'actual_quantity': self.actual_quantity,
             'difference': self.difference,
             'checked_by': self.checked_by,
-            'checked_at': self.checked_at.isoformat() if self.checked_at else None,
+            'checked_at': to_utc_iso(self.checked_at) if self.checked_at else None,
             'variance_quantity': self.variance_quantity,
             'unit_cost': self.unit_cost,
             'variance_amount': self.variance_amount,
             'reason': self.reason,
             'status': self.status,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
 
 # 定义通知模型
@@ -2185,7 +2184,7 @@ class Notification(db.Model):
     # 通用跳转链接，用于评审、任务等通知的跳转
     link = Column(String(500))
     is_read = Column(Boolean, default=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
     read_at = Column(DateTime)
 
     user = relationship("User", backref="notifications")
@@ -2203,8 +2202,8 @@ class Notification(db.Model):
             'related_comment_id': self.related_comment_id,
             'link': self.link,
             'is_read': self.is_read,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'read_at': self.read_at.isoformat() if self.read_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'read_at': to_utc_iso(self.read_at) if self.read_at else None
         }
 
 
@@ -2300,8 +2299,8 @@ class Contract(db.Model):
     delivery_progress = Column(Float, default=0.0)
     
     created_by = Column(Integer, ForeignKey('users.id'))
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
     
     creator = relationship("User", foreign_keys=[created_by])
     project = relationship("Project", backref="contracts")
@@ -2353,9 +2352,9 @@ class Contract(db.Model):
             'party_b_name': self.party_b_name,
             'project_id': self.project_id,
             'project_name': self.project_name,
-            'signing_date': self.signing_date.isoformat() if self.signing_date else None,
-            'effective_date': self.effective_date.isoformat() if self.effective_date else None,
-            'expiration_date': self.expiration_date.isoformat() if self.expiration_date else None,
+            'signing_date': to_utc_iso(self.signing_date) if self.signing_date else None,
+            'effective_date': to_utc_iso(self.effective_date) if self.effective_date else None,
+            'expiration_date': to_utc_iso(self.expiration_date) if self.expiration_date else None,
             'total_amount': self.total_amount,
             'currency': self.currency,
             'region': self.region,
@@ -2394,8 +2393,8 @@ class Contract(db.Model):
             'acceptance_type': self.acceptance_type,
             'delivery_progress': self.delivery_progress,
             'created_by': self.created_by,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
 
 
@@ -2411,7 +2410,7 @@ class ContractClause(db.Model):
     risk_level = Column(String(20), default='low')
     is_standard = Column(Boolean, default=True)
     sort_order = Column(Integer, default=0)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
     
     contract = relationship("Contract", backref="clauses")
     
@@ -2425,7 +2424,7 @@ class ContractClause(db.Model):
             'risk_level': self.risk_level,
             'is_standard': self.is_standard,
             'sort_order': self.sort_order,
-            'created_at': self.created_at.isoformat() if self.created_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None
         }
 
 
@@ -2441,7 +2440,7 @@ class ContractApproval(db.Model):
     status = Column(String(20), default='pending')
     comments = Column(Text)
     approval_date = Column(DateTime)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
     
     contract = relationship("Contract", backref="approvals")
     approver = relationship("User", foreign_keys=[approver_id])
@@ -2455,8 +2454,8 @@ class ContractApproval(db.Model):
             'approver_id': self.approver_id,
             'status': self.status,
             'comments': self.comments,
-            'approval_date': self.approval_date.isoformat() if self.approval_date else None,
-            'created_at': self.created_at.isoformat() if self.created_at else None
+            'approval_date': to_utc_iso(self.approval_date) if self.approval_date else None,
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None
         }
 
 
@@ -2476,8 +2475,8 @@ class ContractDelivery(db.Model):
     status = Column(String(30), default='pending')
     location = Column(String(255))
     notes = Column(Text)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
     
     contract = relationship("Contract", backref="deliveries")
     
@@ -2490,13 +2489,13 @@ class ContractDelivery(db.Model):
             'site_code': self.site_code,
             'equipment_type': self.equipment_type,
             'quantity': self.quantity,
-            'planned_date': self.planned_date.isoformat() if self.planned_date else None,
-            'actual_date': self.actual_date.isoformat() if self.actual_date else None,
+            'planned_date': to_utc_iso(self.planned_date) if self.planned_date else None,
+            'actual_date': to_utc_iso(self.actual_date) if self.actual_date else None,
             'status': self.status,
             'location': self.location,
             'notes': self.notes,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
 
 
@@ -2516,7 +2515,7 @@ class ContractChange(db.Model):
     requested_by = Column(Integer, ForeignKey('users.id'))
     approved_by = Column(Integer, ForeignKey('users.id'))
     approval_date = Column(DateTime)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
     
     contract = relationship("Contract", backref="changes")
     requester = relationship("User", foreign_keys=[requested_by])
@@ -2535,8 +2534,8 @@ class ContractChange(db.Model):
             'status': self.status,
             'requested_by': self.requested_by,
             'approved_by': self.approved_by,
-            'approval_date': self.approval_date.isoformat() if self.approval_date else None,
-            'created_at': self.created_at.isoformat() if self.created_at else None
+            'approval_date': to_utc_iso(self.approval_date) if self.approval_date else None,
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None
         }
 
 
@@ -2554,7 +2553,7 @@ class ContractRisk(db.Model):
     identified_by = Column(Integer, ForeignKey('users.id'))
     identified_date = Column(DateTime)
     resolved_date = Column(DateTime)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
     
     contract = relationship("Contract", backref="risks")
     identifier = relationship("User", foreign_keys=[identified_by])
@@ -2569,9 +2568,9 @@ class ContractRisk(db.Model):
             'mitigation_measures': self.mitigation_measures,
             'status': self.status,
             'identified_by': self.identified_by,
-            'identified_date': self.identified_date.isoformat() if self.identified_date else None,
-            'resolved_date': self.resolved_date.isoformat() if self.resolved_date else None,
-            'created_at': self.created_at.isoformat() if self.created_at else None
+            'identified_date': to_utc_iso(self.identified_date) if self.identified_date else None,
+            'resolved_date': to_utc_iso(self.resolved_date) if self.resolved_date else None,
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None
         }
 
 
@@ -2592,7 +2591,7 @@ class ContractPayment(db.Model):
     status = Column(String(20), default='pending')
     invoice_no = Column(String(50))
     notes = Column(Text)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
     
     contract = relationship("Contract", backref="payments")
     
@@ -2605,13 +2604,13 @@ class ContractPayment(db.Model):
             'planned_amount': self.planned_amount,
             'actual_amount': self.actual_amount,
             'currency': self.currency,
-            'planned_date': self.planned_date.isoformat() if self.planned_date else None,
-            'actual_date': self.actual_date.isoformat() if self.actual_date else None,
+            'planned_date': to_utc_iso(self.planned_date) if self.planned_date else None,
+            'actual_date': to_utc_iso(self.actual_date) if self.actual_date else None,
             'payment_method': self.payment_method,
             'status': self.status,
             'invoice_no': self.invoice_no,
             'notes': self.notes,
-            'created_at': self.created_at.isoformat() if self.created_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None
         }
 
 
@@ -2628,7 +2627,7 @@ class ContractAttachment(db.Model):
     attachment_type = Column(String(50))
     description = Column(Text)
     uploaded_by = Column(Integer, ForeignKey('users.id'))
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
     
     contract = relationship("Contract", backref="attachments")
     uploader = relationship("User", foreign_keys=[uploaded_by])
@@ -2644,7 +2643,7 @@ class ContractAttachment(db.Model):
             'attachment_type': self.attachment_type,
             'description': self.description,
             'uploaded_by': self.uploaded_by,
-            'created_at': self.created_at.isoformat() if self.created_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None
         }
 
 
@@ -2663,7 +2662,7 @@ class ContractReview(db.Model):
     current_step = Column(Integer, default=1)  # 当前待审批节点序号（从1开始）
     deadline = Column(DateTime, nullable=True)
     comment = Column(Text)  # 发起说明
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
     completed_at = Column(DateTime, nullable=True)
 
     contract = relationship("Contract", backref=backref("reviews", cascade="all, delete-orphan"))
@@ -2688,10 +2687,10 @@ class ContractReview(db.Model):
             'status': self.status,
             'status_text': self.REVIEW_STATUS_TEXT.get(self.status, self.status),
             'current_step': self.current_step,
-            'deadline': self.deadline.isoformat() if self.deadline else None,
+            'deadline': to_utc_iso(self.deadline) if self.deadline else None,
             'comment': self.comment,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'completed_at': self.completed_at.isoformat() if self.completed_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'completed_at': to_utc_iso(self.completed_at) if self.completed_at else None
         }
         if include_steps:
             data['steps'] = [s.to_dict() for s in self.steps]
@@ -2712,7 +2711,7 @@ class ContractReviewStep(db.Model):
     status = Column(String(20), default='pending')
     comment = Column(Text)  # 审批意见
     acted_at = Column(DateTime, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
 
     review = relationship("ContractReview", back_populates="steps")
     reviewer = relationship("User", foreign_keys=[reviewer_id])
@@ -2734,8 +2733,8 @@ class ContractReviewStep(db.Model):
             'status': self.status,
             'status_text': self.STEP_STATUS_TEXT.get(self.status, self.status),
             'comment': self.comment,
-            'acted_at': self.acted_at.isoformat() if self.acted_at else None,
-            'created_at': self.created_at.isoformat() if self.created_at else None
+            'acted_at': to_utc_iso(self.acted_at) if self.acted_at else None,
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None
         }
 
 
@@ -2753,8 +2752,8 @@ class RequirementDocument(db.Model):
     version = Column(Integer, default=1)
     owner_id = Column(Integer, ForeignKey('users.id'))
     created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
 
     # 关系
     project = relationship("Project", backref="requirement_documents")
@@ -2776,8 +2775,8 @@ class RequirementDocument(db.Model):
             'owner_name': self.owner.username if self.owner else None,
             'created_by': self.created_by,
             'creator_name': self.creator.username if self.creator else None,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None,
             'item_count': len(self.items) if self.items else 0
         }
 
@@ -2798,8 +2797,8 @@ class RequirementItem(db.Model):
     module = Column(String(100))
     owner_id = Column(Integer, ForeignKey('users.id'))
     created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
     planned_version = Column(String(50))
     actual_version = Column(String(50))
     
@@ -2826,8 +2825,8 @@ class RequirementItem(db.Model):
             'owner_name': self.owner.username if self.owner else None,
             'created_by': self.created_by,
             'creator_name': self.creator.username if self.creator else None,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None,
             'planned_version': self.planned_version,
             'actual_version': self.actual_version,
             'comment_count': len(self.comments) if self.comments else 0,
@@ -2846,7 +2845,7 @@ class RequirementComment(db.Model):
     item_id = Column(Integer, ForeignKey('requirement_items.id'), nullable=True)
     content = Column(Text, nullable=False)
     created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
     reply_to = Column(Integer, ForeignKey('requirement_comments.id'), nullable=True)
     
     # 关系
@@ -2863,7 +2862,7 @@ class RequirementComment(db.Model):
             'content': self.content,
             'created_by': self.created_by,
             'creator_name': self.creator.username if self.creator else None,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
             'reply_to': self.reply_to
         }
 
@@ -2879,7 +2878,7 @@ class RequirementLink(db.Model):
     target_id = Column(Integer, nullable=False)
     link_type = Column(String(20), default='implements')  # implements, verifies, affects, related
     created_by = Column(Integer, ForeignKey('users.id'))
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
     
     # 关系
     requirement = relationship("RequirementItem", back_populates="links")
@@ -2893,7 +2892,7 @@ class RequirementLink(db.Model):
             'target_id': self.target_id,
             'link_type': self.link_type,
             'created_by': self.created_by,
-            'created_at': self.created_at.isoformat() if self.created_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None
         }
 
 
@@ -2908,7 +2907,7 @@ class RequirementVersion(db.Model):
     snapshot = Column(Text)  # JSON格式存储文档及条目快照
     change_summary = Column(Text)
     created_by = Column(Integer, ForeignKey('users.id'))
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
 
     document = relationship("RequirementDocument", back_populates="versions")
     creator = relationship("User", foreign_keys=[created_by])
@@ -2921,7 +2920,7 @@ class RequirementVersion(db.Model):
             'change_summary': self.change_summary,
             'created_by': self.created_by,
             'creator_name': self.creator.username if self.creator else None,
-            'created_at': self.created_at.isoformat() if self.created_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None
         }
 
 
@@ -2940,7 +2939,7 @@ class RequirementReview(db.Model):
     current_step = Column(Integer, default=1)  # 当前待审批节点序号（从1开始）
     deadline = Column(DateTime, nullable=True)
     comment = Column(Text)  # 发起说明
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
     completed_at = Column(DateTime, nullable=True)
 
     # 关系
@@ -2969,10 +2968,10 @@ class RequirementReview(db.Model):
             'status': self.status,
             'status_text': self.REVIEW_STATUS_TEXT.get(self.status, self.status),
             'current_step': self.current_step,
-            'deadline': self.deadline.isoformat() if self.deadline else None,
+            'deadline': to_utc_iso(self.deadline) if self.deadline else None,
             'comment': self.comment,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'completed_at': self.completed_at.isoformat() if self.completed_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'completed_at': to_utc_iso(self.completed_at) if self.completed_at else None
         }
         if include_steps:
             data['steps'] = [s.to_dict() for s in self.steps]
@@ -2993,7 +2992,7 @@ class RequirementReviewStep(db.Model):
     status = Column(String(20), default='pending')
     comment = Column(Text)  # 审批意见
     acted_at = Column(DateTime, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
 
     # 关系
     review = relationship("RequirementReview", back_populates="steps")
@@ -3016,8 +3015,8 @@ class RequirementReviewStep(db.Model):
             'status': self.status,
             'status_text': self.STEP_STATUS_TEXT.get(self.status, self.status),
             'comment': self.comment,
-            'acted_at': self.acted_at.isoformat() if self.acted_at else None,
-            'created_at': self.created_at.isoformat() if self.created_at else None
+            'acted_at': to_utc_iso(self.acted_at) if self.acted_at else None,
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None
         }
 
 
@@ -3040,8 +3039,8 @@ class TestSuite(db.Model):
     expected_duration = Column(Integer, default=0)  # 预计执行时间（分钟）
     version = Column(Integer, default=1)
     created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
 
     project = relationship("Project", backref="test_suites")
     parent = relationship("TestSuite", remote_side=[id], backref="children")
@@ -3065,8 +3064,8 @@ class TestSuite(db.Model):
             'version': self.version,
             'created_by': self.created_by,
             'creator_name': self.creator.username if self.creator else None,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None,
             'case_count': len(self.cases) if self.cases else 0
         }
         if include_children and self.children:
@@ -3101,8 +3100,8 @@ class TestCase(db.Model):
     approved_by = Column(Integer, ForeignKey('users.id'))  # 批准人ID
     version = Column(Integer, default=1)
     created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
 
     suite = relationship("TestSuite", back_populates="cases")
     designer = relationship("User", foreign_keys=[designer_id])
@@ -3141,8 +3140,8 @@ class TestCase(db.Model):
             'version': self.version,
             'created_by': self.created_by,
             'creator_name': self.creator.username if self.creator else None,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None,
             'step_count': len(self.steps) if self.steps else 0
         }
         if include_steps:
@@ -3163,8 +3162,8 @@ class TestStep(db.Model):
     action = Column(Text, nullable=False)  # 操作描述
     expected_result = Column(Text)  # 预期结果
     attachments = Column(Text)  # 附件列表，JSON格式
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
 
     test_case = relationship("TestCase", back_populates="steps")
 
@@ -3182,8 +3181,8 @@ class TestStep(db.Model):
             'action': self.action,
             'expected_result': self.expected_result,
             'attachments': attachments_list,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
 
 
@@ -3198,14 +3197,14 @@ class TestExecution(db.Model):
     name = Column(String(200), nullable=False)  # 执行名称，如"回归测试-2024-03-20"
     status = Column(String(20), default='in_progress')  # 进行中/已完成
     executor_id = Column(Integer, ForeignKey('users.id'), nullable=False)  # 执行人ID
-    started_at = Column(DateTime, default=datetime.utcnow)  # 执行开始时间
+    started_at = Column(DateTime, default=naive_now)  # 执行开始时间
     completed_at = Column(DateTime)  # 完成时间
     environment = Column(String(100))  # 执行环境
     test_version = Column(String(100))  # 测试版本
     build_number = Column(String(100))  # 构建号
     notes = Column(Text)  # 备注
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
 
     project = relationship("Project", backref="test_executions")
     suite = relationship("TestSuite", backref="executions")
@@ -3222,14 +3221,14 @@ class TestExecution(db.Model):
             'status': self.status,
             'executor_id': self.executor_id,
             'executor_name': self.executor.username if self.executor else None,
-            'started_at': self.started_at.isoformat() if self.started_at else None,
-            'completed_at': self.completed_at.isoformat() if self.completed_at else None,
+            'started_at': to_utc_iso(self.started_at) if self.started_at else None,
+            'completed_at': to_utc_iso(self.completed_at) if self.completed_at else None,
             'environment': self.environment,
             'test_version': self.test_version,
             'build_number': self.build_number,
             'notes': self.notes,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None,
             'result_count': len(self.results) if self.results else 0,
             'passed_count': sum(1 for r in self.results if r.result == 'passed') if self.results else 0,
             'failed_count': sum(1 for r in self.results if r.result == 'failed') if self.results else 0,
@@ -3253,12 +3252,12 @@ class TestResult(db.Model):
     actual_result = Column(Text)  # 实际结果
     defect_id = Column(Integer, ForeignKey('bugs.id'))  # 关联的缺陷ID
     executor_id = Column(Integer, ForeignKey('users.id'), nullable=False)  # 执行人ID
-    executed_at = Column(DateTime, default=datetime.utcnow)  # 执行时间
+    executed_at = Column(DateTime, default=naive_now)  # 执行时间
     duration = Column(Integer, default=0)  # 执行时长（秒）
     screenshots = Column(Text)  # 截图列表，JSON格式
     notes = Column(Text)  # 备注
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
 
     execution = relationship("TestExecution", back_populates="results")
     test_case = relationship("TestCase", back_populates="results")
@@ -3284,12 +3283,12 @@ class TestResult(db.Model):
             'defect_title': self.defect.title if self.defect else None,
             'executor_id': self.executor_id,
             'executor_name': self.executor.username if self.executor else None,
-            'executed_at': self.executed_at.isoformat() if self.executed_at else None,
+            'executed_at': to_utc_iso(self.executed_at) if self.executed_at else None,
             'duration': self.duration,
             'screenshots': screenshots_list,
             'notes': self.notes,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
 
 
@@ -3303,7 +3302,7 @@ class TestCaseRequirementLink(db.Model):
     requirement_id = Column(Integer, ForeignKey('requirement_items.id'), nullable=False)
     link_type = Column(String(50), default='tests')  # tests/covers
     created_by = Column(Integer, ForeignKey('users.id'))
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
 
     test_case = relationship("TestCase", back_populates="linked_requirements")
     requirement = relationship("RequirementItem", backref="test_case_links")
@@ -3319,7 +3318,7 @@ class TestCaseRequirementLink(db.Model):
             'link_type': self.link_type,
             'created_by': self.created_by,
             'creator_name': self.creator.username if self.creator else None,
-            'created_at': self.created_at.isoformat() if self.created_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None
         }
 
 
@@ -3338,7 +3337,7 @@ class TestCaseReview(db.Model):
     current_step = Column(Integer, default=1)  # 当前待审批节点序号（从1开始）
     deadline = Column(DateTime, nullable=True)
     comment = Column(Text)  # 发起说明
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
     completed_at = Column(DateTime, nullable=True)
 
     # 关系
@@ -3367,10 +3366,10 @@ class TestCaseReview(db.Model):
             'status': self.status,
             'status_text': self.REVIEW_STATUS_TEXT.get(self.status, self.status),
             'current_step': self.current_step,
-            'deadline': self.deadline.isoformat() if self.deadline else None,
+            'deadline': to_utc_iso(self.deadline) if self.deadline else None,
             'comment': self.comment,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'completed_at': self.completed_at.isoformat() if self.completed_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'completed_at': to_utc_iso(self.completed_at) if self.completed_at else None
         }
         if include_steps:
             data['steps'] = [s.to_dict() for s in self.steps]
@@ -3391,7 +3390,7 @@ class TestCaseReviewStep(db.Model):
     status = Column(String(20), default='pending')
     comment = Column(Text)  # 审批意见
     acted_at = Column(DateTime, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
 
     # 关系
     review = relationship("TestCaseReview", back_populates="steps")
@@ -3414,8 +3413,8 @@ class TestCaseReviewStep(db.Model):
             'status': self.status,
             'status_text': self.STEP_STATUS_TEXT.get(self.status, self.status),
             'comment': self.comment,
-            'acted_at': self.acted_at.isoformat() if self.acted_at else None,
-            'created_at': self.created_at.isoformat() if self.created_at else None
+            'acted_at': to_utc_iso(self.acted_at) if self.acted_at else None,
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None
         }
 
 
@@ -3432,7 +3431,7 @@ class AuditLog(db.Model):
     details = Column(Text, nullable=True)
     ip_address = Column(String(50), nullable=True)
     user_agent = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+    created_at = Column(DateTime, default=naive_now, index=True)
 
     user = relationship('User', backref='audit_logs', lazy=True)
 
@@ -3446,7 +3445,7 @@ class AuditLog(db.Model):
             'details': self.details,
             'ip_address': self.ip_address,
             'user_agent': self.user_agent,
-            'created_at': self.created_at.isoformat() if self.created_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None
         }
 
 
@@ -3464,8 +3463,8 @@ class WorkLog(db.Model):
     project_id = Column(Integer, ForeignKey('projects.id'), nullable=True)
     hours_spent = Column(Float, default=0.0)
     status = Column(String(20), default='draft')
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
 
     user = relationship('User', backref='work_logs', lazy=True)
     project = relationship('Project', backref='work_logs', lazy=True)
@@ -3477,14 +3476,14 @@ class WorkLog(db.Model):
             'created_by': self.user_id,
             'title': self.title,
             'content': self.content,
-            'log_date': self.log_date.isoformat() if self.log_date else None,
+            'log_date': to_utc_iso(self.log_date) if self.log_date else None,
             'work_type': self.work_type,
             'project_id': self.project_id,
             'project_name': self.project.name if self.project else None,
             'hours_spent': self.hours_spent,
             'status': self.status,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None,
             'user_name': self.user.username if self.user else None,
             'creator_name': self.user.username if self.user else None
         }
@@ -3503,8 +3502,8 @@ class KnowledgeCategory(db.Model):
     article_count = Column(Integer, default=0)
     is_archived = Column(Integer, default=0)
     created_by = Column(Integer, ForeignKey('users.id'))
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
 
     parent = relationship('KnowledgeCategory', remote_side=[id], backref='children')
     creator = relationship('User', backref='knowledge_categories')
@@ -3517,8 +3516,8 @@ class KnowledgeCategory(db.Model):
             'parent_id': self.parent_id,
             'sort_order': self.sort_order,
             'is_archived': bool(self.is_archived),
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
         if include_article_count:
             result['article_count'] = self.article_count or 0
@@ -3546,8 +3545,8 @@ class KnowledgeArticle(db.Model):
     like_count = Column(Integer, default=0)
     is_public = Column(Integer, default=1)
     is_pinned = Column(Integer, default=0)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
 
     category = relationship('KnowledgeCategory', backref='articles')
     author = relationship('User', backref='knowledge_articles')
@@ -3586,8 +3585,8 @@ class KnowledgeArticle(db.Model):
             'comment_count': comment_count,
             'is_public': bool(self.is_public),
             'is_pinned': bool(self.is_pinned),
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
         if include_content:
             result['content'] = self.content
@@ -3615,7 +3614,7 @@ class KnowledgeAttachment(db.Model):
     storage_name = Column(String(255), nullable=False)
     file_path = Column(String(500), nullable=False)
     file_size = Column(Integer)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
 
     article = relationship('KnowledgeArticle', backref='attachments')
 
@@ -3625,7 +3624,7 @@ class KnowledgeAttachment(db.Model):
             'article_id': self.article_id,
             'filename': self.filename,
             'file_size': self.file_size,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
             'url': f'/api/knowledge/articles/{self.article_id}/attachments/{self.id}',
             'inline_url': f'/api/knowledge/articles/{self.article_id}/attachments/{self.id}?inline=1'
         }
@@ -3767,7 +3766,7 @@ def create_audit_log(user_id, action, resource_type, resource_id=None, details="
                 details=details,
                 ip_address=ip_address,
                 user_agent=user_agent,
-                created_at=datetime.utcnow()
+                created_at=naive_now()
             )
             db.session.add(audit_log)
 
@@ -3788,7 +3787,7 @@ def create_audit_log(user_id, action, resource_type, resource_id=None, details="
             'details': details,
             'ip_address': ip_address,
             'user_agent': user_agent,
-            'created_at': datetime.utcnow()
+            'created_at': naive_now()
         }
     except Exception as e:
         # 审计失败不应连带回滚业务事务：仅回滚本次审计的 SAVEPOINT（若可用）
@@ -3990,7 +3989,7 @@ def send_webhook_notification(webhook_url, data):
     try:
         payload = {
             'event': data.get('event', 'bug_update'),
-            'timestamp': datetime.utcnow().isoformat(),
+            'timestamp': to_utc_iso(naive_now()),
             'data': data
         }
         
@@ -4025,7 +4024,7 @@ def create_notification(user_id, notification_type, title, content, related_bug_
             related_bug_id=related_bug_id,
             related_comment_id=related_comment_id,
             is_read=False,
-            created_at=datetime.utcnow()
+            created_at=naive_now()
         )
         db.session.add(notification)
         safe_commit()
@@ -4707,7 +4706,7 @@ class KnowledgeVersion(db.Model):
     title = Column(String(200), nullable=False)
     content = Column(Text, nullable=False)
     created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
     change_summary = Column(String(500))
     
     article = relationship('KnowledgeArticle', backref='versions')
@@ -4724,7 +4723,7 @@ class KnowledgeShare(db.Model):
     share_token = Column(String(32), unique=True, nullable=False)
     password = Column(String(64))
     created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
     expire_at = Column(DateTime)
     allow_download = Column(Boolean, default=True)
     view_count = Column(Integer, default=0)
@@ -4743,7 +4742,7 @@ class KnowledgeLink(db.Model):
     from_article_id = Column(Integer, ForeignKey('knowledge_articles.id'), nullable=False)
     to_article_id = Column(Integer, ForeignKey('knowledge_articles.id'), nullable=False)
     context = Column(String(200))
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
     
     from_article = relationship('KnowledgeArticle', foreign_keys=[from_article_id], backref='outgoing_links')
     to_article = relationship('KnowledgeArticle', foreign_keys=[to_article_id], backref='incoming_links')
@@ -4758,7 +4757,7 @@ class KnowledgeTagEnhanced(db.Model):
     name = Column(String(50), unique=True, nullable=False)
     color = Column(String(7), default='#409EFF')
     description = Column(String(200))
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
 
 
 # 文章标签关联表
@@ -4776,7 +4775,7 @@ class KnowledgeFavorite(db.Model):
     id = Column(Integer, primary_key=True)
     article_id = Column(Integer, ForeignKey('knowledge_articles.id'), nullable=False)
     user_id = Column(Integer, ForeignKey('users.id'), nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
     folder_name = Column(String(100))
     
     article = relationship('KnowledgeArticle', backref='favorites')
@@ -4791,7 +4790,7 @@ class KnowledgeReadRecord(db.Model):
     id = Column(Integer, primary_key=True)
     article_id = Column(Integer, ForeignKey('knowledge_articles.id'), nullable=False)
     user_id = Column(Integer, ForeignKey('users.id'), nullable=False)
-    read_at = Column(DateTime, default=datetime.utcnow)
+    read_at = Column(DateTime, default=naive_now)
     read_duration = Column(Integer, default=0)
     is_finished = Column(Boolean, default=False)
     
@@ -4809,8 +4808,8 @@ class KnowledgeComment(db.Model):
     user_id = Column(Integer, ForeignKey('users.id'), nullable=False)
     content = Column(Text, nullable=False)
     block_id = Column(String(50))
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
     parent_id = Column(Integer, ForeignKey('knowledge_comments.id'))
     is_resolved = Column(Boolean, default=False)
     

@@ -5,6 +5,7 @@
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from datetime import datetime
+from utils.time_utils import to_utc_iso
 import json
 import logging
 import re
@@ -105,7 +106,7 @@ def _get_requirement_review_todos(models, current_user_id, db_session):
             'creator_name': creator.username if creator else '未知',
             'status': 'pending_review',
             'priority': 'medium',
-            'created_at': step.created_at.isoformat() if step.created_at else None,
+            'created_at': to_utc_iso(step.created_at) if step.created_at else None,
             'link': link
         })
 
@@ -185,7 +186,7 @@ def _get_test_case_review_todos(models, current_user_id, db_session):
             'creator_name': creator.username if creator else '未知',
             'status': 'pending_review',
             'priority': 'medium',
-            'created_at': step.created_at.isoformat() if step.created_at else None,
+            'created_at': to_utc_iso(step.created_at) if step.created_at else None,
             'link': link
         })
 
@@ -247,8 +248,8 @@ def _get_contract_review_todos(models, current_user_id, db_session):
             'creator_name': initiator_name,
             'status': 'pending',
             'priority': 'high',
-            'deadline': review.deadline.isoformat() if review.deadline else None,
-            'created_at': review.created_at.isoformat() if review.created_at else None,
+            'deadline': to_utc_iso(review.deadline) if review.deadline else None,
+            'created_at': to_utc_iso(review.created_at) if review.created_at else None,
             'link': f'/contracts/{contract.id}'
         })
 
@@ -290,7 +291,7 @@ def _get_work_log_view_todos(models, current_user_id, db_session):
             'creator_name': author_name,
             'status': 'unread',
             'priority': 'medium',
-            'created_at': notification.created_at.isoformat() if notification.created_at else None,
+            'created_at': to_utc_iso(notification.created_at) if notification.created_at else None,
             'link': f'/work-logs/{work_log.id}'
         })
     return result
@@ -493,11 +494,11 @@ def get_approval_todos():
                 'applicant_id': app.user_id,
                 'applicant_name': f"{applicant.first_name or ''} {applicant.last_name or ''}".strip() or applicant.username if applicant else '未知',
                 'status': app.status,
-                'created_at': app.created_at.isoformat() if app.created_at else None,
+                'created_at': to_utc_iso(app.created_at) if app.created_at else None,
                 'details': {
                     'leave_type': app.leave_type,
-                    'start_date': app.start_date.isoformat() if app.start_date else None,
-                    'end_date': app.end_date.isoformat() if app.end_date else None,
+                    'start_date': to_utc_iso(app.start_date) if app.start_date else None,
+                    'end_date': to_utc_iso(app.end_date) if app.end_date else None,
                     'reason': app.reason,
                     'emergency_flag': app.emergency_flag
                 },
@@ -519,9 +520,9 @@ def get_approval_todos():
                 'applicant_id': app.user_id,
                 'applicant_name': f"{applicant.first_name or ''} {applicant.last_name or ''}".strip() or applicant.username if applicant else '未知',
                 'status': app.status,
-                'created_at': app.created_at.isoformat() if app.created_at else None,
+                'created_at': to_utc_iso(app.created_at) if app.created_at else None,
                 'details': {
-                    'date': app.date.isoformat() if app.date else None,
+                    'date': to_utc_iso(app.date) if app.date else None,
                     'start_time': app.start_time,
                     'end_time': app.end_time,
                     'reason': app.reason
@@ -544,10 +545,10 @@ def get_approval_todos():
                 'applicant_id': exc.user_id,
                 'applicant_name': f"{applicant.first_name or ''} {applicant.last_name or ''}".strip() or applicant.username if applicant else '未知',
                 'status': exc.status,
-                'created_at': exc.created_at.isoformat() if exc.created_at else None,
+                'created_at': to_utc_iso(exc.created_at) if exc.created_at else None,
                 'details': {
                     'exception_type': exc.exception_type,
-                    'record_date': exc.record_date.isoformat() if exc.record_date else None,
+                    'record_date': to_utc_iso(exc.record_date) if exc.record_date else None,
                     'reason': exc.reason
                 },
                 'link': f'/attendance/exception-approval/{exc.id}'
@@ -569,7 +570,7 @@ def get_approval_todos():
                     'contract_id': contract.id,
                     'contract_no': contract.contract_no,
                     'status': ca.status,
-                    'created_at': ca.created_at.isoformat() if ca.created_at else None,
+                    'created_at': to_utc_iso(ca.created_at) if ca.created_at else None,
                     'details': {
                         'contract_type': contract.contract_type,
                         'total_amount': contract.total_amount,
@@ -653,8 +654,8 @@ def get_bug_todos():
                 'priority': _get_enum_value(bug.priority),
                 'project_id': bug.project_id,
                 'project_name': project.name if project else '未知项目',
-                'created_at': bug.created_at.isoformat() if bug.created_at else None,
-                'deadline': bug.deadline.isoformat() if bug.deadline else None,
+                'created_at': to_utc_iso(bug.created_at) if bug.created_at else None,
+                'deadline': to_utc_iso(bug.deadline) if bug.deadline else None,
                 'link': f'/bugs/{bug.id}'
             })
         
@@ -679,8 +680,8 @@ def get_bug_todos():
                 'project_name': project.name if project else '未知项目',
                 'resolved_by': bug.resolved_by,
                 'resolver_name': _get_user_name(resolver),
-                'resolved_at': bug.resolved_at.isoformat() if bug.resolved_at else None,
-                'created_at': bug.created_at.isoformat() if bug.created_at else None,
+                'resolved_at': to_utc_iso(bug.resolved_at) if bug.resolved_at else None,
+                'created_at': to_utc_iso(bug.created_at) if bug.created_at else None,
                 'link': f'/bugs/{bug.id}'
             })
         
@@ -763,7 +764,7 @@ def get_contract_todos():
                 'contract_title': contract.title if contract else '未知合同',
                 'equipment_type': delivery.equipment_type,
                 'quantity': delivery.quantity,
-                'planned_date': delivery.planned_date.isoformat() if delivery.planned_date else None,
+                'planned_date': to_utc_iso(delivery.planned_date) if delivery.planned_date else None,
                 'status': delivery.status,
                 'link': f'/contracts/{delivery.contract_id}'
             })
@@ -802,7 +803,7 @@ def get_contract_todos():
                 'contract_title': contract.title if contract else '未知合同',
                 'payment_stage': payment.payment_stage,
                 'planned_amount': payment.planned_amount,
-                'planned_date': payment.planned_date.isoformat() if payment.planned_date else None,
+                'planned_date': to_utc_iso(payment.planned_date) if payment.planned_date else None,
                 'status': payment.status,
                 'link': f'/contracts/{payment.contract_id}'
             })
@@ -854,9 +855,9 @@ def get_rd_kanban_todos():
                 'comment_count': item.comment_count,
                 'assignee_name': assignee.username if assignee else None,
                 'assignee_avatar': assignee.avatar if assignee else None,
-                'created_at': item.created_at.isoformat() if item.created_at else None,
-                'updated_at': item.updated_at.isoformat() if item.updated_at else None,
-                'due_at': item.due_at.isoformat() if item.due_at else None,
+                'created_at': to_utc_iso(item.created_at) if item.created_at else None,
+                'updated_at': to_utc_iso(item.updated_at) if item.updated_at else None,
+                'due_at': to_utc_iso(item.due_at) if item.due_at else None,
                 'tags': json.loads(item.tags) if item.tags else [],
                 'link': f'/projects/rd-management?project={item.project_id}'
             })
@@ -904,7 +905,7 @@ def get_all_todos():
                 'applicant_name': f"{applicant.first_name or ''} {applicant.last_name or ''}".strip() or applicant.username if applicant else '未知',
                 'status': app.status,
                 'priority': 'high' if app.emergency_flag else 'medium',
-                'created_at': app.created_at.isoformat() if app.created_at else None,
+                'created_at': to_utc_iso(app.created_at) if app.created_at else None,
                 'link': f'/attendance/leave-approval/{app.id}'
             })
         
@@ -924,7 +925,7 @@ def get_all_todos():
                 'applicant_name': f"{applicant.first_name or ''} {applicant.last_name or ''}".strip() or applicant.username if applicant else '未知',
                 'status': app.status,
                 'priority': 'medium',
-                'created_at': app.created_at.isoformat() if app.created_at else None,
+                'created_at': to_utc_iso(app.created_at) if app.created_at else None,
                 'link': f'/attendance/overtime-approval/{app.id}'
             })
         
@@ -944,7 +945,7 @@ def get_all_todos():
                     'title': f"合同审批: {contract.title}",
                     'status': ca.status,
                     'priority': 'high',
-                    'created_at': ca.created_at.isoformat() if ca.created_at else None,
+                    'created_at': to_utc_iso(ca.created_at) if ca.created_at else None,
                     'link': f'/contracts/{contract.id}'
                 })
         
@@ -983,7 +984,7 @@ def get_all_todos():
                 'creator_name': reporter.username if reporter else '未知',
                 'status': _get_enum_value(bug.status),
                 'priority': priority_map.get(bug_priority, 'medium'),
-                'created_at': bug.created_at.isoformat() if bug.created_at else None,
+                'created_at': to_utc_iso(bug.created_at) if bug.created_at else None,
                 'link': f'/bugs/{bug.id}'
             })
 
@@ -1004,7 +1005,7 @@ def get_all_todos():
                 'creator_name': reporter.username if reporter else '未知',
                 'status': _get_enum_value(bug.status),
                 'priority': 'medium',
-                'created_at': bug.resolved_at.isoformat() if bug.resolved_at else None,
+                'created_at': to_utc_iso(bug.resolved_at) if bug.resolved_at else None,
                 'link': f'/bugs/{bug.id}'
             })
         
@@ -1035,7 +1036,7 @@ def get_all_todos():
                 'contract_title': contract.title if contract else '未知合同',
                 'status': delivery.status,
                 'priority': 'high',
-                'created_at': delivery.planned_date.isoformat() if delivery.planned_date else None,
+                'created_at': to_utc_iso(delivery.planned_date) if delivery.planned_date else None,
                 'link': f'/contracts/{delivery.contract_id}'
             })
         
@@ -1077,7 +1078,7 @@ def get_all_todos():
                 'amount': payment.planned_amount,
                 'status': payment.status,
                 'priority': 'high',
-                'created_at': payment.planned_date.isoformat() if payment.planned_date else None,
+                'created_at': to_utc_iso(payment.planned_date) if payment.planned_date else None,
                 'link': f'/contracts/{payment.contract_id}'
             })
 
@@ -1099,7 +1100,7 @@ def get_all_todos():
                 'project_name': project.name if project else '未知项目',
                 'status': item.status or 'in_progress',
                 'priority': 'medium',
-                'created_at': item.created_at.isoformat() if item.created_at else None,
+                'created_at': to_utc_iso(item.created_at) if item.created_at else None,
                 'link': f'/projects/rd-management?project={item.project_id}'
             })
 

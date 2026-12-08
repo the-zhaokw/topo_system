@@ -7,6 +7,7 @@
 from flask import Blueprint, request, jsonify, send_file
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from datetime import datetime
+from utils.time_utils import naive_now
 from werkzeug.utils import secure_filename
 import pandas as pd
 import io
@@ -635,7 +636,7 @@ def export_materials(filters, format_type):
 
 def generate_export_file(df, format_type, filename_prefix):
     """生成导出文件"""
-    timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+    timestamp = naive_now().strftime('%Y%m%d_%H%M%S')
     filename = f'{filename_prefix}_{timestamp}'
     
     if format_type == 'excel':

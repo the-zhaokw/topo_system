@@ -13,7 +13,7 @@
 """
 
 from datetime import datetime, timedelta
-from utils.time_utils import now_china
+from utils.time_utils import to_utc_iso, now_china, parse_iso_date
 import os
 from flask import Blueprint, request, jsonify, send_from_directory
 from flask_jwt_extended import jwt_required, get_jwt_identity
@@ -160,16 +160,16 @@ def _serialize_item(item, user_dict=None):
         'comment_count': item.comment_count or 0,
         'assignee': assignee,
         'sort_order': item.sort_order or 0,
-        'created_at': item.created_at.isoformat() if item.created_at else None,
-        'updated_at': item.updated_at.isoformat() if item.updated_at else None,
+        'created_at': to_utc_iso(item.created_at) if item.created_at else None,
+        'updated_at': to_utc_iso(item.updated_at) if item.updated_at else None,
         'created_by': item.created_by,
         'severity': item.severity,
-        'due_at': item.due_at.isoformat() if item.due_at else None,
-        'resolved_at': item.resolved_at.isoformat() if item.resolved_at else None,
+        'due_at': to_utc_iso(item.due_at) if item.due_at else None,
+        'resolved_at': to_utc_iso(item.resolved_at) if item.resolved_at else None,
         'is_pinned': bool(item.is_pinned),
         'tags': tags,
         'content': item.content or '',
-        'completed_at': item.completed_at.isoformat() if item.completed_at else None,
+        'completed_at': to_utc_iso(item.completed_at) if item.completed_at else None,
     }
 
 
@@ -701,7 +701,7 @@ def _parse_iso(value):
         return value
     try:
         s = value.replace('Z', '+00:00')
-        return datetime.fromisoformat(s).replace(tzinfo=None)
+        return parse_iso_date(s)
     except Exception:
         return None
 
@@ -752,8 +752,8 @@ def _serialize_comment(c, user_dict=None):
         'user': user,
         'content': c.content,
         'reactions': reactions,
-        'created_at': c.created_at.isoformat() if c.created_at else None,
-        'updated_at': c.updated_at.isoformat() if c.updated_at else None,
+        'created_at': to_utc_iso(c.created_at) if c.created_at else None,
+        'updated_at': to_utc_iso(c.updated_at) if c.updated_at else None,
     }
 
 
@@ -777,7 +777,7 @@ def _serialize_attachment(a, user_dict=None):
         'mime_type': a.mime_type,
         'download_url': f'/api/rd-kanban/attachments/{a.id}/download',
         'uploader': user,
-        'uploaded_at': a.uploaded_at.isoformat() if a.uploaded_at else None,
+        'uploaded_at': to_utc_iso(a.uploaded_at) if a.uploaded_at else None,
     }
 
 
@@ -1549,7 +1549,7 @@ def _serialize_link(link):
         'target_title': link.target_title,
         'target_identifier': link.target_identifier,
         'created_by': link.created_by,
-        'created_at': link.created_at.isoformat() if link.created_at else None,
+        'created_at': to_utc_iso(link.created_at) if link.created_at else None,
     }
 
 

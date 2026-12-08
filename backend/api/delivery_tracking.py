@@ -7,7 +7,7 @@ from flask import Blueprint, request, jsonify
 from flask_restful import Api, Resource
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from datetime import datetime
-from utils.time_utils import now_china
+from utils.time_utils import naive_now, to_utc_iso, now_china
 
 import sys
 import os
@@ -263,7 +263,7 @@ class DeliveryMilestoneResource(Resource):
         
         # 这里应该从数据库获取里程碑计划
         # 为演示目的，创建示例计划
-        milestone_plan = milestone_tracker.generate_milestone_plan(datetime.now().isoformat())
+        milestone_plan = milestone_tracker.generate_milestone_plan(to_utc_iso(naive_now()))
         
         # 更新里程碑状态
         result = milestone_tracker.update_milestone_status(
@@ -299,7 +299,7 @@ class DeliveryMilestoneResource(Resource):
         if not contract:
             return {'error': '合同不存在'}, 404
         
-        start_date = contract.signing_date.isoformat() if contract.signing_date else datetime.now().isoformat()
+        start_date = to_utc_iso(contract.signing_date) if contract.signing_date else to_utc_iso(naive_now())
         milestone_plan = milestone_tracker.generate_milestone_plan(start_date)
         
         return {
@@ -450,8 +450,8 @@ class SiteEquipmentTrackerResource(Resource):
             'progress_percentage': progress,
             'equipment_type': latest_delivery.equipment_type,
             'quantity': latest_delivery.quantity,
-            'planned_date': latest_delivery.planned_date.isoformat() if latest_delivery.planned_date else None,
-            'actual_date': latest_delivery.actual_date.isoformat() if latest_delivery.actual_date else None,
+            'planned_date': to_utc_iso(latest_delivery.planned_date) if latest_delivery.planned_date else None,
+            'actual_date': to_utc_iso(latest_delivery.actual_date) if latest_delivery.actual_date else None,
             'location': latest_delivery.location,
             'notes': latest_delivery.notes
         }

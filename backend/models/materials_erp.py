@@ -9,6 +9,7 @@ ERP 物料管理扩展模型
 """
 
 from datetime import datetime
+from utils.time_utils import to_utc_iso, naive_now
 
 from config.extensions import db
 from sqlalchemy import (
@@ -19,7 +20,7 @@ from sqlalchemy.orm import relationship
 
 
 def _iso(value):
-    return value.isoformat() if value else None
+    return to_utc_iso(value) if value else None
 
 
 class MeasurementUnit(db.Model):
@@ -36,8 +37,8 @@ class MeasurementUnit(db.Model):
     is_base = Column(Boolean, default=False)
     status = Column(String(20), default='active')
     description = Column(Text)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
 
     def to_dict(self):
         return {
@@ -63,7 +64,7 @@ class UnitConversion(db.Model):
     factor = Column(Float, nullable=False, default=1.0)
     status = Column(String(20), default='active')
     remark = Column(Text)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
 
     from_unit = relationship('MeasurementUnit', foreign_keys=[from_unit_id])
     to_unit = relationship('MeasurementUnit', foreign_keys=[to_unit_id])
@@ -103,8 +104,8 @@ class Supplier(db.Model):
     status = Column(String(20), default='active')
     remark = Column(Text)
     created_by = Column(Integer, ForeignKey('users.id'))
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
 
     materials = relationship('SupplierMaterial', backref='supplier', cascade='all, delete-orphan')
 
@@ -137,8 +138,8 @@ class SupplierMaterial(db.Model):
     lead_time_days = Column(Integer, default=0)
     status = Column(String(20), default='active')
     remark = Column(Text)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
 
     material = relationship('Material')
 
@@ -173,8 +174,8 @@ class PurchaseRequisition(db.Model):
     approved_at = Column(DateTime)
     remark = Column(Text)
     created_by = Column(Integer, ForeignKey('users.id'))
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
 
     items = relationship('PurchaseRequisitionItem', backref='requisition', cascade='all, delete-orphan')
 
@@ -229,7 +230,7 @@ class PurchaseOrder(db.Model):
     po_no = Column(String(50), unique=True, nullable=False)
     supplier_id = Column(Integer, ForeignKey('erp_suppliers.id'), nullable=False)
     requisition_id = Column(Integer, ForeignKey('erp_purchase_requisitions.id'))
-    order_date = Column(DateTime, default=datetime.utcnow)
+    order_date = Column(DateTime, default=naive_now)
     expected_date = Column(DateTime)
     status = Column(String(20), default='draft')  # draft/pending/approved/partial/received/rejected/cancelled
     total_amount = Column(Float, default=0.0)
@@ -237,8 +238,8 @@ class PurchaseOrder(db.Model):
     approved_at = Column(DateTime)
     remark = Column(Text)
     created_by = Column(Integer, ForeignKey('users.id'))
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
 
     supplier = relationship('Supplier')
     items = relationship('PurchaseOrderItem', backref='order', cascade='all, delete-orphan')
@@ -298,12 +299,12 @@ class GoodsReceipt(db.Model):
     order_id = Column(Integer, ForeignKey('erp_purchase_orders.id'), nullable=False)
     supplier_id = Column(Integer, ForeignKey('erp_suppliers.id'))
     warehouse_id = Column(Integer, ForeignKey('warehouses.id'), nullable=False)
-    receipt_date = Column(DateTime, default=datetime.utcnow)
+    receipt_date = Column(DateTime, default=naive_now)
     status = Column(String(20), default='confirmed')
     total_amount = Column(Float, default=0.0)
     remark = Column(Text)
     created_by = Column(Integer, ForeignKey('users.id'))
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
 
     items = relationship('GoodsReceiptItem', backref='receipt', cascade='all, delete-orphan')
 
@@ -361,7 +362,7 @@ class SalesOrder(db.Model):
     customer = Column(String(255), nullable=False)
     customer_contact = Column(String(100))
     warehouse_id = Column(Integer, ForeignKey('warehouses.id'))
-    order_date = Column(DateTime, default=datetime.utcnow)
+    order_date = Column(DateTime, default=naive_now)
     delivery_date = Column(DateTime)
     status = Column(String(20), default='draft')  # draft/pending/approved/partial/shipped/rejected/cancelled
     total_amount = Column(Float, default=0.0)
@@ -369,8 +370,8 @@ class SalesOrder(db.Model):
     approved_at = Column(DateTime)
     remark = Column(Text)
     created_by = Column(Integer, ForeignKey('users.id'))
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
 
     items = relationship('SalesOrderItem', backref='order', cascade='all, delete-orphan')
 
@@ -426,12 +427,12 @@ class DeliveryNote(db.Model):
     dn_no = Column(String(50), unique=True, nullable=False)
     order_id = Column(Integer, ForeignKey('erp_sales_orders.id'), nullable=False)
     warehouse_id = Column(Integer, ForeignKey('warehouses.id'), nullable=False)
-    delivery_date = Column(DateTime, default=datetime.utcnow)
+    delivery_date = Column(DateTime, default=naive_now)
     status = Column(String(20), default='confirmed')
     total_amount = Column(Float, default=0.0)
     remark = Column(Text)
     created_by = Column(Integer, ForeignKey('users.id'))
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
 
     items = relationship('DeliveryNoteItem', backref='delivery', cascade='all, delete-orphan')
 
@@ -494,8 +495,8 @@ class MaterialBatch(db.Model):
     expiry_date = Column(DateTime)
     status = Column(String(20), default='active')  # active/expired/blocked
     remark = Column(Text)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
 
     material = relationship('Material')
     warehouse = relationship('Warehouse')
@@ -504,7 +505,7 @@ class MaterialBatch(db.Model):
     def to_dict(self):
         days_left = None
         if self.expiry_date:
-            days_left = (self.expiry_date - datetime.utcnow()).days
+            days_left = (self.expiry_date - naive_now()).days
         return {
             'id': self.id, 'material_id': self.material_id,
             'material_name': self.material.name if self.material else None,
@@ -534,8 +535,8 @@ class StockReservation(db.Model):
     status = Column(String(20), default='active')  # active/fulfilled/released
     remark = Column(Text)
     created_by = Column(Integer, ForeignKey('users.id'))
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
 
     material = relationship('Material')
     warehouse = relationship('Warehouse')
@@ -568,8 +569,8 @@ class MaterialBom(db.Model):
     status = Column(String(20), default='active')
     remark = Column(Text)
     created_by = Column(Integer, ForeignKey('users.id'))
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
 
     product_material = relationship('Material', foreign_keys=[product_material_id])
     items = relationship('MaterialBomItem', backref='bom', cascade='all, delete-orphan')

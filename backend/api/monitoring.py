@@ -7,6 +7,7 @@
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from datetime import datetime, timedelta
+from utils.time_utils import naive_now, to_utc_iso, parse_iso_date
 from functools import wraps
 import psutil
 import os
@@ -49,7 +50,7 @@ def health_check():
             'success': True,
             'data': {
                 'status': overall_status,
-                'timestamp': datetime.now().isoformat(),
+                'timestamp': to_utc_iso(naive_now()),
                 'checks': checks
             }
         })
@@ -175,7 +176,7 @@ def get_performance_metrics():
         }
         
         metrics = {
-            'timestamp': datetime.now().isoformat(),
+            'timestamp': to_utc_iso(naive_now()),
             'cpu': {
                 'percent': cpu_percent,
                 'count': cpu_count,
@@ -225,10 +226,10 @@ def get_performance_history():
         hours = request.args.get('hours', 24, type=int)
         
         # 过滤最近的数据
-        cutoff_time = datetime.now() - timedelta(hours=hours)
+        cutoff_time = naive_now() - timedelta(hours=hours)
         filtered_metrics = [
             m for m in performance_metrics
-            if datetime.fromisoformat(m['timestamp']) > cutoff_time
+            if parse_iso_date(m['timestamp']) > cutoff_time
         ]
         
         return jsonify({
@@ -328,7 +329,7 @@ def get_logs():
         # 模拟日志数据
         logs = [
             {
-                'timestamp': (datetime.now() - timedelta(minutes=i)).isoformat(),
+                'timestamp': (naive_now() - timedelta(minutes=i)).isoformat(),
                 'level': 'INFO' if i % 5 != 0 else 'WARNING',
                 'message': f'示例日志消息 {i}',
                 'source': 'app'
@@ -366,8 +367,8 @@ def get_alerts():
                 'message': f'这是示例告警消息 {i}',
                 'level': 'warning' if i % 3 == 0 else 'critical' if i % 5 == 0 else 'info',
                 'status': 'active' if i < 3 else 'resolved',
-                'created_at': (datetime.now() - timedelta(hours=i)).isoformat(),
-                'resolved_at': (datetime.now() - timedelta(hours=i-1)).isoformat() if i >= 3 else None
+                'created_at': (naive_now() - timedelta(hours=i)).isoformat(),
+                'resolved_at': (naive_now() - timedelta(hours=i-1)).isoformat() if i >= 3 else None
             }
             for i in range(10)
         ]
@@ -400,7 +401,7 @@ def create_alert():
             'message': data['message'],
             'level': data.get('level', 'info'),
             'status': 'active',
-            'created_at': datetime.now().isoformat(),
+            'created_at': to_utc_iso(naive_now()),
             'created_by': get_jwt_identity()
         }
         
@@ -426,7 +427,7 @@ def resolve_alert(alert_id):
         for alert in alerts:
             if alert['id'] == alert_id:
                 alert['status'] = 'resolved'
-                alert['resolved_at'] = datetime.now().isoformat()
+                alert['resolved_at'] = to_utc_iso(naive_now())
                 alert['resolved_by'] = get_jwt_identity()
                 
                 return jsonify({
@@ -504,7 +505,7 @@ def get_system_info():
             'app': {
                 'name': 'TOPO System',
                 'version': '1.0.0',
-                'start_time': datetime.now().isoformat()  # 实际应记录应用启动时间
+                'start_time': to_utc_iso(naive_now())  # 实际应记录应用启动时间
             }
         }
         
@@ -531,7 +532,7 @@ def get_monitoring_dashboard():
                 'active': sum(1 for a in alerts if a.get('status') == 'active'),
                 'total': len(alerts)
             },
-            'timestamp': datetime.now().isoformat()
+            'timestamp': to_utc_iso(naive_now())
         }
         
         return jsonify({

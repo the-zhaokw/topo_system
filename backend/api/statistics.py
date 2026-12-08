@@ -1,7 +1,7 @@
 from flask import Blueprint, request, jsonify, current_app
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from datetime import datetime, timedelta
-from utils.time_utils import now_china
+from utils.time_utils import to_utc_iso, now_china
 from collections import defaultdict
 from sqlalchemy import func
 from logging_decorators import log_api_call, log_business_operation, handle_validation_errors, handle_error
@@ -672,7 +672,7 @@ def get_projects_statistics():
             db.session.query(Bug.project_id, func.count(Bug.id))
             .filter(
                 Bug.project_id.in_(ids),
-                Bug.status.in_(['fixed', 'resolved', 'verified', 'closed'])
+                Bug.status.in_(['resolved', 'verified', 'closed'])
             ).group_by(Bug.project_id).all()
         ) if ids else {}
         bug_open = dict(
@@ -1606,7 +1606,7 @@ def get_user_statistics(user_id):
             'title': task.title,
             'project_name': task.project.name if task.project else None,
             'status': task.status.value if hasattr(task.status, 'value') else str(task.status),
-            'updated_at': task.updated_at.isoformat() if task.updated_at else None
+            'updated_at': to_utc_iso(task.updated_at) if task.updated_at else None
         } for task in recent_tasks]
         
         recent_bugs_data = [{
@@ -1615,7 +1615,7 @@ def get_user_statistics(user_id):
             'project_name': bug.project.name if bug.project else None,
             'status': bug.status.value if hasattr(bug.status, 'value') else str(bug.status),
             'severity': bug.severity.value if hasattr(bug.severity, 'value') else str(bug.severity),
-            'updated_at': bug.updated_at.isoformat() if bug.updated_at else None
+            'updated_at': to_utc_iso(bug.updated_at) if bug.updated_at else None
         } for bug in recent_bugs]
         
         # 工作效率趋势（按周）
@@ -1745,8 +1745,8 @@ def export_data():
                     'progress': task.progress,
                     'estimated_hours': task.estimated_hours,
                     'actual_hours': task.actual_hours,
-                    'created_at': task.created_at.isoformat() if task.created_at else '',
-                    'updated_at': task.updated_at.isoformat() if task.updated_at else ''
+                    'created_at': to_utc_iso(task.created_at) if task.created_at else '',
+                    'updated_at': to_utc_iso(task.updated_at) if task.updated_at else ''
                 })
                 
         elif export_type == 'bugs':
@@ -1776,10 +1776,10 @@ def export_data():
                     'reproduce_frequency': bug.reproduce_frequency,
                     'found_build': bug.found_build,
                     'test_version': bug.test_version,
-                    'created_at': bug.created_at.isoformat() if bug.created_at else '',
-                    'updated_at': bug.updated_at.isoformat() if bug.updated_at else '',
-                    'resolved_at': bug.resolved_at.isoformat() if bug.resolved_at else '',
-                    'closed_at': bug.closed_at.isoformat() if bug.closed_at else ''
+                    'created_at': to_utc_iso(bug.created_at) if bug.created_at else '',
+                    'updated_at': to_utc_iso(bug.updated_at) if bug.updated_at else '',
+                    'resolved_at': to_utc_iso(bug.resolved_at) if bug.resolved_at else '',
+                    'closed_at': to_utc_iso(bug.closed_at) if bug.closed_at else ''
                 })
                 
         elif export_type == 'projects':
@@ -1857,10 +1857,10 @@ def export_data():
                     'risk': project.risk,
                     'resources': project.resources,
                     'cost': cost_str,
-                    'start_date': project.start_date.isoformat() if project.start_date else '',
-                    'end_date': project.end_date.isoformat() if project.end_date else '',
-                    'created_at': project.created_at.isoformat() if project.created_at else '',
-                    'updated_at': project.updated_at.isoformat() if project.updated_at else '',
+                    'start_date': to_utc_iso(project.start_date) if project.start_date else '',
+                    'end_date': to_utc_iso(project.end_date) if project.end_date else '',
+                    'created_at': to_utc_iso(project.created_at) if project.created_at else '',
+                    'updated_at': to_utc_iso(project.updated_at) if project.updated_at else '',
                     'project_type': project.project_type,
                     'client_name': project.client_name,
                     'client_contact': project.client_contact,

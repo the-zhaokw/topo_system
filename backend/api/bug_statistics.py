@@ -7,7 +7,7 @@ Bug管理模块统计功能API
 from flask import Blueprint, request, jsonify, current_app
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from datetime import datetime, timedelta
-from utils.time_utils import now_china
+from utils.time_utils import to_utc_iso, now_china
 from collections import defaultdict
 import json
 
@@ -554,7 +554,7 @@ def get_reopen_analysis():
             'resolver': bug.resolver.username if bug.resolver else '未知',
             'root_cause': bug.root_cause or '未知',
             'reopen_count': bug.reopen_count,
-            'last_reopen_at': bug.last_reopen_at.isoformat() if bug.last_reopen_at else None
+            'last_reopen_at': to_utc_iso(bug.last_reopen_at) if bug.last_reopen_at else None
         })
     
     return jsonify({

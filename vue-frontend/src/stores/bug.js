@@ -150,6 +150,7 @@ export const useBugStore = defineStore('bug', {
       } catch (error) {
         return {
           success: false,
+          status: error.response?.status || null,
           message: error.response?.data?.message || error.response?.data?.error || '获取状态流转失败'
         }
       }

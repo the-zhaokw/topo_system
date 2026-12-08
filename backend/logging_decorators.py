@@ -1,6 +1,7 @@
 import logging
 import functools
 from datetime import datetime
+from utils.time_utils import naive_now, to_utc_iso
 from flask import request, g, jsonify
 import json
 import traceback
@@ -26,14 +27,14 @@ def log_function_call(logger_name='app', level='info', include_args=True, includ
             getattr(logger, level)(log_message)
             
             # 记录开始时间
-            start_time = datetime.now()
+            start_time = naive_now()
             
             try:
                 # 执行函数
                 result = func(*args, **kwargs)
                 
                 # 计算执行时间
-                duration = (datetime.now() - start_time).total_seconds() * 1000
+                duration = (naive_now() - start_time).total_seconds() * 1000
                 
                 # 记录函数返回
                 if include_result:
@@ -55,7 +56,7 @@ def log_function_call(logger_name='app', level='info', include_args=True, includ
                 
             except Exception as e:
                 # 记录异常
-                duration = (datetime.now() - start_time).total_seconds() * 1000
+                duration = (naive_now() - start_time).total_seconds() * 1000
                 log_message = f"Failed {func_info} - Error: {str(e)} - Duration: {duration:.2f}ms"
                 logger.error(log_message)
                 
@@ -95,13 +96,13 @@ def log_api_call(func=None, logger_name='app', level='info'):
         except Exception as e:
             pass
         
-        start_time = datetime.now()
+        start_time = naive_now()
         
         try:
             result = func(*args, **kwargs)
             
             try:
-                duration = (datetime.now() - start_time).total_seconds() * 1000
+                duration = (naive_now() - start_time).total_seconds() * 1000
                 log_message = f"API Call Complete: {func_info} - Status: Success - Duration: {duration:.2f}ms"
                 log_manager = get_log_manager()
                 logger = log_manager.get_logger(logger_name)
@@ -113,7 +114,7 @@ def log_api_call(func=None, logger_name='app', level='info'):
             
         except Exception as e:
             try:
-                duration = (datetime.now() - start_time).total_seconds() * 1000
+                duration = (naive_now() - start_time).total_seconds() * 1000
                 log_message = f"API Call Failed: {func_info} - Error: {str(e)} - Duration: {duration:.2f}ms"
                 log_manager = get_log_manager()
                 logger = log_manager.get_logger(logger_name)
@@ -189,7 +190,7 @@ class ErrorHandler:
             'error_type': error_type,
             'error_message': str(error),
             'error_code': error_code,
-            'timestamp': datetime.now().isoformat(),
+            'timestamp': to_utc_iso(naive_now()),
             'path': request.path,
             'method': request.method,
             'remote_addr': request.remote_addr
@@ -232,7 +233,7 @@ class ErrorHandler:
             'error': error_type,
             'message': str(error),
             'error_code': error_code,
-            'timestamp': datetime.now().isoformat()
+            'timestamp': to_utc_iso(naive_now())
         }), error_code
     
     @staticmethod
@@ -254,7 +255,7 @@ class ErrorHandler:
             'error': 'Validation Error',
             'message': '输入数据验证失败',
             'errors': errors,
-            'timestamp': datetime.now().isoformat()
+            'timestamp': to_utc_iso(naive_now())
         }), 400
     
     @staticmethod
@@ -277,7 +278,7 @@ class ErrorHandler:
         return jsonify({
             'error': 'Database Error',
             'message': '数据库操作失败',
-            'timestamp': datetime.now().isoformat()
+            'timestamp': to_utc_iso(naive_now())
         }), 500
 
 # 便捷的错误处理函数

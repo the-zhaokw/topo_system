@@ -8,7 +8,7 @@ from flask_restful import Api, Resource
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from sqlalchemy import or_, func
 from datetime import datetime, timezone, timedelta
-from utils.time_utils import now_china
+from utils.time_utils import to_utc_iso, naive_now, now_china
 
 # 统一权限系统
 from utils.permission_unified import (
@@ -112,9 +112,9 @@ class MaterialCategoryResource(Resource):
                     'description': child.description,
                     'parent_id': child.parent_id,
                     'level': child.level,
-                    'created_at': child.created_at.isoformat() if child.created_at else None
+                    'created_at': to_utc_iso(child.created_at) if child.created_at else None
                 } for child in children],
-                'created_at': category.created_at.isoformat() if category.created_at else None
+                'created_at': to_utc_iso(category.created_at) if category.created_at else None
             }
             
         # 获取查询参数
@@ -161,7 +161,7 @@ class MaterialCategoryResource(Resource):
                 'child_count': child_count,
                 'material_count': material_count,
                 'has_children': child_count > 0,
-                'created_at': cat.created_at.isoformat() if cat.created_at else None
+                'created_at': to_utc_iso(cat.created_at) if cat.created_at else None
             })
             
         return result
@@ -531,7 +531,7 @@ class MaterialResource(Resource):
                 'location_name': db.session.get(Location, inv.location_id).name if db.session.get(Location, inv.location_id) else '',
                 'quantity': inv.quantity
             } for inv in inventory],
-            'created_at': material.created_at.isoformat() if material.created_at else None
+            'created_at': to_utc_iso(material.created_at) if material.created_at else None
         }
 
 class WarehouseResource(Resource):
@@ -680,7 +680,7 @@ class WarehouseResource(Resource):
             'contact_phone': warehouse.phone,
             'description': warehouse.description,
             'is_active': warehouse.status == 'active' if warehouse.status else True,
-            'created_at': warehouse.created_at.isoformat() if warehouse.created_at else None
+            'created_at': to_utc_iso(warehouse.created_at) if warehouse.created_at else None
         }
 
 class LocationResource(Resource):
@@ -736,8 +736,8 @@ class LocationResource(Resource):
             'position': location.position,
             'capacity': location.capacity,
             'description': location.description,
-            'created_at': location.created_at.isoformat() if location.created_at else None,
-            'updated_at': location.updated_at.isoformat() if location.updated_at else None
+            'created_at': to_utc_iso(location.created_at) if location.created_at else None,
+            'updated_at': to_utc_iso(location.updated_at) if location.updated_at else None
         }
     
     def post(self):
@@ -962,7 +962,7 @@ class InventoryResource(Resource):
                 reference_no=f"INV_{inventory.id}",
                 remarks=data.get('remarks', '') or data.get('notes', ''),
                 created_by=self._resolve_created_by(data),
-                created_at=datetime.now(timezone.utc)
+                created_at=naive_now()
             )
             db.session.add(transaction)
             db.session.commit()
@@ -1047,7 +1047,7 @@ class InventoryResource(Resource):
             'quantity': float(inventory.quantity),
             'locked_quantity': float(inventory.locked_quantity),
             'available_quantity': float(inventory.quantity - inventory.locked_quantity),
-            'last_updated': inventory.updated_at.isoformat() if inventory.updated_at else None
+            'last_updated': to_utc_iso(inventory.updated_at) if inventory.updated_at else None
         }
 
 class InventoryStatsResource(Resource):
@@ -1245,7 +1245,7 @@ class InventoryTransactionResource(Resource):
             reference_no=data.get('reference_no', ''),
             remarks=data.get('remarks', '') or data.get('notes', ''),
             created_by=self._resolve_created_by(data),
-            created_at=datetime.now(timezone.utc)
+            created_at=naive_now()
         )
         db.session.add(transaction)
         
@@ -1306,7 +1306,7 @@ class InventoryTransactionResource(Resource):
             reference_no=data.get('reference_no', ''),
             remarks=data.get('remarks', '') or data.get('notes', ''),
             created_by=self._resolve_created_by(data),
-            created_at=datetime.now(timezone.utc)
+            created_at=naive_now()
         )
         db.session.add(transaction)
         
@@ -1389,7 +1389,7 @@ class InventoryTransactionResource(Resource):
             reference_no=data.get('reference_no', ''),
             remarks=data.get('remarks', '') or data.get('notes', ''),
             created_by=self._resolve_created_by(data),
-            created_at=datetime.now(timezone.utc)
+            created_at=naive_now()
         )
         # 创建入库交易记录（目标仓库）
         in_transaction = InventoryTransaction(
@@ -1401,7 +1401,7 @@ class InventoryTransactionResource(Resource):
             reference_no=data.get('reference_no', ''),
             remarks=data.get('remarks', '') or data.get('notes', ''),
             created_by=self._resolve_created_by(data),
-            created_at=datetime.now(timezone.utc)
+            created_at=naive_now()
         )
         db.session.add(out_transaction)
         db.session.add(in_transaction)
@@ -1493,7 +1493,7 @@ class InventoryTransactionResource(Resource):
             'status': transaction.status,
             'remarks': transaction.remarks,
             'created_by': transaction.created_by,
-            'created_at': transaction.created_at.isoformat() if transaction.created_at else None
+            'created_at': to_utc_iso(transaction.created_at) if transaction.created_at else None
         }
     
     def _get_transaction_type_cn(self, transaction_type):
@@ -1668,8 +1668,8 @@ class SerialNumberResource(Resource):
             'current_location': location.name if location else '',
             'current_location_name': location.name if location else '',
             'transaction_id': serial_number.transaction_id,
-            'created_at': serial_number.created_at.isoformat() if serial_number.created_at else None,
-            'updated_at': serial_number.updated_at.isoformat() if serial_number.updated_at else None
+            'created_at': to_utc_iso(serial_number.created_at) if serial_number.created_at else None,
+            'updated_at': to_utc_iso(serial_number.updated_at) if serial_number.updated_at else None
         }
 
 class MaterialRelationshipResource(Resource):
@@ -1810,7 +1810,7 @@ class MaterialRelationshipResource(Resource):
             'relationship_type': relationship.relationship_type,
             'quantity': float(relationship.quantity),
             'description': relationship.description,
-            'created_at': relationship.created_at.isoformat() if relationship.created_at else None
+            'created_at': to_utc_iso(relationship.created_at) if relationship.created_at else None
         }
 
 class SerialNumberTraceResource(Resource):
@@ -1879,7 +1879,7 @@ class SerialNumberTraceResource(Resource):
             'reference_no': transaction.reference_no,
             'remarks': transaction.remarks,
             'created_by': transaction.created_by,
-            'created_at': transaction.created_at.isoformat() if transaction.created_at else None
+            'created_at': to_utc_iso(transaction.created_at) if transaction.created_at else None
         }
     
     def _serialize_relationship_for_trace(self, relationship, db):
@@ -1890,7 +1890,7 @@ class SerialNumberTraceResource(Resource):
             'relationship_type': relationship.relationship_type,
             'quantity': float(relationship.quantity),
             'description': relationship.description,
-            'created_at': relationship.created_at.isoformat() if relationship.created_at else None
+            'created_at': to_utc_iso(relationship.created_at) if relationship.created_at else None
         }
     
     def _get_transaction_type_cn(self, transaction_type):
@@ -2007,7 +2007,7 @@ class MaterialFlowReportResource(Resource):
             'reference_no': transaction.reference_no,
             'remarks': transaction.remarks,
             'created_by': transaction.created_by,
-            'created_at': transaction.created_at.isoformat() if transaction.created_at else None
+            'created_at': to_utc_iso(transaction.created_at) if transaction.created_at else None
         }
     
     def _get_transaction_type_cn(self, transaction_type):
@@ -2096,7 +2096,7 @@ class MaterialAlertReportResource(Resource):
         ).group_by(
             Material.id, Material.code, Material.name, Warehouse.name, MaterialCategory.name
         ).having(
-            (func.max(InventoryTransaction.created_at) < (datetime.now(timezone.utc) - timedelta(days=90))) |
+            (func.max(InventoryTransaction.created_at) < (naive_now() - timedelta(days=90))) |
             (func.max(InventoryTransaction.created_at).is_(None))
         )
             
@@ -2191,7 +2191,7 @@ class MaterialAlertReportResource(Resource):
             'reference_no': transaction.reference_no,
             'remarks': transaction.remarks,
             'created_by': transaction.created_by,
-            'created_at': transaction.created_at.isoformat() if transaction.created_at else None
+            'created_at': to_utc_iso(transaction.created_at) if transaction.created_at else None
         }
     
     def _get_transaction_type_cn(self, transaction_type):
@@ -2278,11 +2278,11 @@ class InventoryCheckResource(Resource):
                 return {'error': f'字段{field}是必填的'}, 400
             
         # 生成盘点单号
-        check_number = f"CHK{datetime.now().strftime('%Y%m%d%H%M%S')}"
+        check_number = f"CHK{naive_now().strftime('%Y%m%d%H%M%S')}"
         try:
             check_date = datetime.strptime(data['check_date'], '%Y-%m-%d')
         except (TypeError, ValueError):
-            check_date = datetime.now()
+            check_date = naive_now()
         # 创建盘点单
         check = InventoryCheck(
             check_no=check_number,
@@ -2443,7 +2443,7 @@ class InventoryAlertResource(Resource):
         ).group_by(
             Material.id, Material.code, Material.name, Warehouse.name
         ).having(
-            (func.max(InventoryTransaction.created_at) < (datetime.now(timezone.utc) - timedelta(days=90))) |
+            (func.max(InventoryTransaction.created_at) < (naive_now() - timedelta(days=90))) |
             (func.max(InventoryTransaction.created_at).is_(None))
         ).all()
             
@@ -2459,7 +2459,7 @@ class InventoryAlertResource(Resource):
             'stagnant_alerts': [{
                 'material_code': row.material_code,
                 'material_name': row.name,
-                'last_transaction_date': row.last_transaction_date.isoformat() if row.last_transaction_date else '无交易记录',
+                'last_transaction_date': to_utc_iso(row.last_transaction_date) if row.last_transaction_date else '无交易记录',
                 'current_stock': float(row.current_stock or 0),
                 'warehouse_name': row.warehouse_name,
                 'alert_type': '呆滞料预警'
@@ -2529,7 +2529,7 @@ def export_materials():
     wb.save(output)
     output.seek(0)
         
-    filename = f"materials_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
+    filename = f"materials_{naive_now().strftime('%Y%m%d_%H%M%S')}.xlsx"
         
     return output.getvalue(), 200, {
         'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

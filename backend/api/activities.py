@@ -3,7 +3,7 @@
 """
 from flask import Blueprint, request, jsonify, send_file, make_response
 from datetime import datetime, timedelta
-from utils.time_utils import now_china
+from utils.time_utils import to_utc_iso, now_china
 from utils.api_response import clamp_pagination
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from sqlalchemy import func
@@ -103,7 +103,7 @@ def get_activities():
                 'resource_id': activity.target_id,
                 'user_id': activity.performed_by,
                 'performed_by': activity.performed_by,
-                'created_at': activity.created_at.isoformat() if activity.created_at else None,
+                'created_at': to_utc_iso(activity.created_at) if activity.created_at else None,
                 'field_changes': json.loads(activity.field_changes) if activity.field_changes else [],
                 'resource_name': resolve_resource_name(activity),
             }
@@ -482,7 +482,7 @@ def get_recent_activities():
                 'description': activity.description,
                 'target_type': activity.target_type,
                 'target_id': activity.target_id,
-                'created_at': activity.created_at.isoformat() if activity.created_at else None,
+                'created_at': to_utc_iso(activity.created_at) if activity.created_at else None,
                 'field_changes': json.loads(activity.field_changes) if activity.field_changes else [],
                 'resource_name': resolve_resource_name(activity),
             }
@@ -517,7 +517,7 @@ def get_activities_by_resource(resource_type, resource_id):
                 'target_type': activity.target_type,
                 'target_id': activity.target_id,
                 'user_id': activity.performed_by,
-                'created_at': activity.created_at.isoformat() if activity.created_at else None,
+                'created_at': to_utc_iso(activity.created_at) if activity.created_at else None,
                 'field_changes': json.loads(activity.field_changes) if activity.field_changes else [],
                 'resource_name': resolve_resource_name(activity),
             }
@@ -549,7 +549,7 @@ def get_activity(activity_id):
             'target_type': activity.target_type,
             'target_id': activity.target_id,
             'user_id': activity.performed_by,
-            'created_at': activity.created_at.isoformat() if activity.created_at else None,
+            'created_at': to_utc_iso(activity.created_at) if activity.created_at else None,
             'field_changes': json.loads(activity.field_changes) if activity.field_changes else [],
             'resource_name': resolve_resource_name(activity),
         }

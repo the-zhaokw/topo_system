@@ -3,7 +3,7 @@
 提供时区相关的工具函数
 """
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 # 中国时区
@@ -28,6 +28,15 @@ def utcnow():
         datetime: 中国时区的当前时间
     """
     return datetime.now(CHINA_TZ)
+
+
+def naive_now():
+    """返回去掉时区信息的北京时间，作为数据库 DateTime 列的统一写入格式。
+
+    数据库（SQLite/MySQL DateTime）不保存时区，项目内统一以北京时间 naive
+    datetime 落库；JSON 序列化时再按北京时间解释并转为 UTC 输出。
+    """
+    return datetime.now(CHINA_TZ).replace(tzinfo=None)
 
 
 def sync_time_to_china():
@@ -117,6 +126,18 @@ def parse_iso_date(date_string):
         # 统一转换为北京时间后再去掉时区信息落库
         dt = dt.astimezone(CHINA_TZ).replace(tzinfo=None)
     return dt
+
+
+def to_utc_iso(dt):
+    """将时间统一输出为 UTC ISO 字符串（naive 按北京时间解释）。"""
+    if dt is None:
+        return None
+    if not isinstance(dt, datetime):
+        # 纯日期（Date 列）无时区概念，原样输出
+        return dt.isoformat() if hasattr(dt, 'isoformat') else str(dt)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=CHINA_TZ)
+    return dt.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
 
 
 # 初始化时区

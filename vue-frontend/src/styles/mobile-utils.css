@@ -52,9 +52,11 @@
 .hide-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
-  -webkit-scrollbar {
-    display: none;
-  }
+}
+
+/* 伪元素必须用 :: 选择器书写，嵌套写法会被构建器判为无效规则并丢弃 */
+.hide-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* ============================================
@@ -390,11 +392,11 @@
 @media screen and (max-width: 768px) {
   .el-table {
     font-size: 12px !important;
-    
-    th, td {
+
+    & :is(th, td) {
       padding: 8px 4px !important;
     }
-    
+
     .cell {
       padding-left: 4px !important;
       padding-right: 4px !important;
@@ -503,11 +505,11 @@
         opacity: 0.7;
       }
       
-      i {
+      & :is(i) {
         font-size: 20px;
       }
       
-      span {
+      & :is(span) {
         font-size: 10px;
       }
     }
@@ -823,7 +825,7 @@
         background-color: #2d2d2d;
         color: #fff;
         
-        th, td {
+        & :is(th, td) {
           background-color: #2d2d2d;
           border-color: #404040;
         }

@@ -6,6 +6,7 @@
 """
 import json
 from datetime import datetime
+from utils.time_utils import to_utc_iso
 from sqlalchemy import Column, Integer, String, Boolean, Text
 from config.extensions import db
 from models.base import BaseModel
@@ -51,8 +52,8 @@ class PermissionTemplate(BaseModel):
             'sort_order': self.sort_order or 0,
             'created_by': self.created_by,
             'role': self.role,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
         if with_content:
             result['modules'] = self.get_modules()

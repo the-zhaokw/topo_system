@@ -18,7 +18,7 @@ from flask_jwt_extended import get_jwt_identity
 from sqlalchemy import distinct, func
 
 from config.extensions import db
-from utils.time_utils import now_china
+from utils.time_utils import now_china, naive_now, parse_iso_date
 from models.materials_erp import (
     MeasurementUnit, UnitConversion, Supplier, SupplierMaterial,
     PurchaseRequisition, PurchaseRequisitionItem, PurchaseOrder, PurchaseOrderItem,
@@ -57,7 +57,7 @@ def _date(value):
         except ValueError:
             continue
     try:
-        return datetime.fromisoformat(text).replace(tzinfo=None)
+        return parse_iso_date(text)
     except ValueError:
         return None
 
@@ -720,7 +720,7 @@ class RequisitionActionResource(Resource):
         row.status = {'submit': 'pending', 'approve': 'approved',
                       'reject': 'rejected', 'cancel': 'cancelled'}[action]
         if action == 'approve':
-            row.approved_by, row.approved_at = _user_id(), datetime.utcnow()
+            row.approved_by, row.approved_at = _user_id(), naive_now()
         db.session.commit()
         return row.to_dict(with_items=True)
 
@@ -856,7 +856,7 @@ class PurchaseOrderActionResource(Resource):
         row.status = {'submit': 'pending', 'approve': 'approved',
                       'reject': 'rejected', 'cancel': 'cancelled'}[action]
         if action == 'approve':
-            row.approved_by, row.approved_at = _user_id(), datetime.utcnow()
+            row.approved_by, row.approved_at = _user_id(), naive_now()
         db.session.commit()
         return row.to_dict(with_items=True)
 
@@ -908,7 +908,7 @@ class PurchaseReceiveResource(Resource):
         receipt = GoodsReceipt(
             gr_no=_next_no(GoodsReceipt, GoodsReceipt.gr_no, 'GR'),
             order_id=order.id, supplier_id=order.supplier_id,
-            warehouse_id=int(warehouse_id), receipt_date=datetime.utcnow(),
+            warehouse_id=int(warehouse_id), receipt_date=naive_now(),
             total_amount=_money(total), remark=data.get('remark'),
             created_by=_user_id(),
         )
@@ -1155,7 +1155,7 @@ class SalesShipResource(Resource):
         delivery = DeliveryNote(
             dn_no=_next_no(DeliveryNote, DeliveryNote.dn_no, 'DN'),
             order_id=order.id, warehouse_id=int(warehouse_id),
-            delivery_date=datetime.utcnow(), total_amount=_money(total),
+            delivery_date=naive_now(), total_amount=_money(total),
             remark=data.get('remark'), created_by=_user_id(),
         )
         db.session.add(delivery)

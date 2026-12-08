@@ -1,4 +1,5 @@
 import smtplib
+from utils.time_utils import naive_now
 import logging
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
@@ -151,7 +152,7 @@ TOPO系统邮件服务
         <p style="color: #909399; font-size: 12px;">
             邮件服务器: {self.host}:{self.port}<br>
             发件人: {self.from_name} &lt;{self.from_address}&gt;<br>
-            发送时间: {__import__('datetime').datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
+            发送时间: {__import__('datetime').naive_now().strftime('%Y-%m-%d %H:%M:%S')}
         </p>
     </div>
 </body>
@@ -166,7 +167,7 @@ TOPO系统邮件服务
 
 Bug标题: {bug_title}
 分配人: {assignee_name}
-分配时间: {__import__('datetime').datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
+分配时间: {__import__('datetime').naive_now().strftime('%Y-%m-%d %H:%M:%S')}
 
 请及时登录TOPO系统查看并处理。
 
@@ -189,7 +190,7 @@ TOPO系统
             </tr>
             <tr>
                 <td style="padding: 8px; border-bottom: 1px solid #eee;"><strong>分配时间</strong></td>
-                <td style="padding: 8px; border-bottom: 1px solid #eee;">{__import__('datetime').datetime.now().strftime('%Y-%m-%d %H:%M:%S')}</td>
+                <td style="padding: 8px; border-bottom: 1px solid #eee;">{__import__('datetime').naive_now().strftime('%Y-%m-%d %H:%M:%S')}</td>
             </tr>
         </table>
         <p style="margin-top: 20px;">
@@ -271,7 +272,7 @@ TOPO系统
         </p>
 
         <div style="text-align: center; margin-top: 20px; color: #C0C4CC; font-size: 12px;">
-            <p>TOPO系统 · {__import__('datetime').datetime.now().strftime('%Y-%m-%d %H:%M')}</p>
+            <p>TOPO系统 · {__import__('datetime').naive_now().strftime('%Y-%m-%d %H:%M')}</p>
         </div>
     </div>
 </body>

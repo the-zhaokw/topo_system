@@ -1,6 +1,6 @@
 from flask import Blueprint, request, jsonify
 from datetime import datetime, timedelta
-from utils.time_utils import now_china
+from utils.time_utils import to_utc_iso, naive_now, now_china
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from sqlalchemy.orm import joinedload
 import json
@@ -1068,9 +1068,9 @@ def get_overtime_applications():
                     'username': approver.username if approver else None,
                     'name': approver_name or None
                 } if approver else None,
-                'approved_at': app.approved_at.isoformat() if app.approved_at else None,
+                'approved_at': to_utc_iso(app.approved_at) if app.approved_at else None,
                 'rejection_reason': app.rejection_reason,
-                'created_at': app.created_at.isoformat() if app.created_at else None
+                'created_at': to_utc_iso(app.created_at) if app.created_at else None
             }
             result.append(app_data)
         
@@ -2054,8 +2054,8 @@ def get_exceptions():
                     'username': approver.username if approver else None,
                     'name': f"{approver.first_name or ''} {approver.last_name or ''}".strip() or approver.username if approver else None
                 } if approver else None,
-                'approved_at': exc.approved_at.isoformat() if exc.approved_at else None,
-                'created_at': exc.created_at.isoformat() if exc.created_at else None
+                'approved_at': to_utc_iso(exc.approved_at) if exc.approved_at else None,
+                'created_at': to_utc_iso(exc.created_at) if exc.created_at else None
             })
         
         return jsonify({
@@ -3776,7 +3776,7 @@ def export_attendance_records():
         except ImportError:
             return jsonify({'error': '缺少 pandas 依赖，无法导出 Excel'}), 500
 
-        filename = f'考勤记录_{datetime.now().strftime("%Y-%m-%d")}.xlsx'
+        filename = f'考勤记录_{naive_now().strftime("%Y-%m-%d")}.xlsx'
         if not rows:
             # 没有任何数据时仍然返回带表头的空文件
             rows = []
@@ -4984,7 +4984,7 @@ def export_leave_applications():
                 '创建时间': app.created_at.strftime('%Y-%m-%d %H:%M') if app.created_at else ''
             })
 
-        filename = f'请假申请_{datetime.now().strftime("%Y-%m-%d")}.xlsx'
+        filename = f'请假申请_{naive_now().strftime("%Y-%m-%d")}.xlsx'
         return _attendance_excel_response(rows, '请假申请', filename)
     except Exception as e:
         logger.error(f"Error exporting leave applications: {str(e)}")
@@ -5055,7 +5055,7 @@ def import_leave_applications():
                     reason=str(reason),
                     status=status,
                     approval_comment=_row_get(row, '审批意见', 'approval_comment'),
-                    created_at=datetime.utcnow()
+                    created_at=naive_now()
                 ))
                 imported += 1
             except Exception as row_err:
@@ -5127,7 +5127,7 @@ def export_overtime_applications():
                 '创建时间': app.created_at.strftime('%Y-%m-%d %H:%M') if app.created_at else ''
             })
 
-        filename = f'加班申请_{datetime.now().strftime("%Y-%m-%d")}.xlsx'
+        filename = f'加班申请_{naive_now().strftime("%Y-%m-%d")}.xlsx'
         return _attendance_excel_response(rows, '加班申请', filename)
     except Exception as e:
         logger.error(f"Error exporting overtime applications: {str(e)}")
@@ -5191,7 +5191,7 @@ def import_overtime_applications():
                     compensation_type=compensation_type,
                     status=status,
                     rejection_reason=_row_get(row, '拒绝原因', 'rejection_reason'),
-                    created_at=datetime.utcnow()
+                    created_at=naive_now()
                 ))
                 imported += 1
             except Exception as row_err:

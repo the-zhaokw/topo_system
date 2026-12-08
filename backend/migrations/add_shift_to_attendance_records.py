@@ -5,6 +5,7 @@
 import sqlite3
 import os
 from datetime import datetime
+from utils.time_utils import naive_now
 
 DB_PATHS = [
     'topo_system.db',
@@ -103,6 +104,6 @@ def migrate():
 
 
 if __name__ == '__main__':
-    print(f"开始执行迁移: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    print(f"开始执行迁移: {naive_now().strftime('%Y-%m-%d %H:%M:%S')}")
     migrate()
     print("\n迁移完成")

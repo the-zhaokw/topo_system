@@ -5,7 +5,7 @@ from flask_jwt_extended import (
 )
 from werkzeug.security import check_password_hash, generate_password_hash
 from datetime import datetime, timedelta
-from utils.time_utils import now_china
+from utils.time_utils import to_utc_iso, now_china, parse_iso_date
 import re
 import json
 import time
@@ -308,12 +308,12 @@ def register():
                         'employee_id': new_user.employee_id,
                         'company_phone': new_user.company_phone,
                         'mobile_phone': new_user.mobile_phone,
-                        'birthday': new_user.birthday.isoformat() if new_user.birthday else None,
+                        'birthday': to_utc_iso(new_user.birthday) if new_user.birthday else None,
                         'gender': new_user.gender,
                         'work_language': new_user.work_language,
                         'avatar': new_user.avatar,
                         'status': new_user.status or 'online',
-                        'created_at': new_user.created_at.isoformat() if new_user.created_at else None,
+                        'created_at': to_utc_iso(new_user.created_at) if new_user.created_at else None,
                     }
                 }
             }), 201
@@ -464,14 +464,14 @@ def login():
                         'employee_id': user.employee_id,
                         'company_phone': user.company_phone,
                         'mobile_phone': user.mobile_phone,
-                        'birthday': user.birthday.isoformat() if user.birthday else None,
+                        'birthday': to_utc_iso(user.birthday) if user.birthday else None,
                         'gender': user.gender,
                         'work_language': user.work_language,
                         'avatar': user.avatar,
                         'status': user.status or 'online',
-                        'created_at': user.created_at.isoformat() if user.created_at else None,
-                        'updated_at': user.updated_at.isoformat() if user.updated_at else None,
-                        'last_login': user.last_login.isoformat() if user.last_login else None,
+                        'created_at': to_utc_iso(user.created_at) if user.created_at else None,
+                        'updated_at': to_utc_iso(user.updated_at) if user.updated_at else None,
+                        'last_login': to_utc_iso(user.last_login) if user.last_login else None,
                         'accessible_modules': user.get_accessible_modules(),
                         'custom_permissions': user.get_custom_permissions(),
                         'must_change_password': getattr(user, 'must_change_password', False) or False
@@ -529,14 +529,14 @@ def get_current_user():
                     'employee_id': user.employee_id,
                     'company_phone': user.company_phone,
                     'mobile_phone': user.mobile_phone,
-                    'birthday': user.birthday.isoformat() if user.birthday else None,
+                    'birthday': to_utc_iso(user.birthday) if user.birthday else None,
                     'gender': user.gender,
                     'work_language': user.work_language,
                     'avatar': user.avatar,
                     'status': user.status or 'online',
-                    'created_at': user.created_at.isoformat() if user.created_at else None,
-                    'updated_at': user.updated_at.isoformat() if user.updated_at else None,
-                    'last_login': user.last_login.isoformat() if user.last_login else None,
+                    'created_at': to_utc_iso(user.created_at) if user.created_at else None,
+                    'updated_at': to_utc_iso(user.updated_at) if user.updated_at else None,
+                    'last_login': to_utc_iso(user.last_login) if user.last_login else None,
                     'accessible_modules': user.get_accessible_modules(),
                     'custom_permissions': user.get_custom_permissions(),
                     'position_permissions': _parse_position_permissions(position_info),
@@ -670,7 +670,7 @@ def update_profile():
                                 # 支持多种日期格式
                                 if 'T' in data[field]:
                                     # ISO format with time
-                                    user.birthday = datetime.fromisoformat(data[field].split('T')[0])
+                                    user.birthday = parse_iso_date(data[field])
                                 elif '/' in data[field]:
                                     # YYYY/MM/DD format
                                     user.birthday = datetime.strptime(data[field], '%Y/%m/%d')
@@ -722,13 +722,13 @@ def update_profile():
                 'employee_id': user.employee_id,
                 'company_phone': user.company_phone,
                 'mobile_phone': user.mobile_phone,
-                'birthday': user.birthday.isoformat() if user.birthday else None,
+                'birthday': to_utc_iso(user.birthday) if user.birthday else None,
                 'gender': user.gender,
                 'work_language': user.work_language,
                 'avatar': user.avatar,
-                'created_at': user.created_at.isoformat() if user.created_at else None,
-                'updated_at': user.updated_at.isoformat() if user.updated_at else None,
-                'last_login': user.last_login.isoformat() if user.last_login else None
+                'created_at': to_utc_iso(user.created_at) if user.created_at else None,
+                'updated_at': to_utc_iso(user.updated_at) if user.updated_at else None,
+                'last_login': to_utc_iso(user.last_login) if user.last_login else None
             }
         }), 200
         except Exception as e:

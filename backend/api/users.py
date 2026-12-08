@@ -4,7 +4,7 @@ from flask_jwt_extended import jwt_required, get_jwt_identity
 import re
 import logging
 from datetime import datetime
-from utils.time_utils import now_china
+from utils.time_utils import to_utc_iso, naive_now, now_china
 from utils.api_response import clamp_pagination, error_response
 from logging_config import get_log_manager
 from logging_decorators import log_api_call, log_business_operation
@@ -166,8 +166,8 @@ def get_users():
                 'department': user.department,
                 'is_active': user.is_active,
                 'status': online_status,
-                'created_at': user.created_at.isoformat() if user.created_at else None,
-                'last_login': user.last_login.isoformat() if user.last_login else None,
+                'created_at': to_utc_iso(user.created_at) if user.created_at else None,
+                'last_login': to_utc_iso(user.last_login) if user.last_login else None,
                 'employee_id': getattr(user, 'employee_id', ''),
                 'company_phone': getattr(user, 'company_phone', ''),
                 'phone': getattr(user, 'mobile_phone', ''),
@@ -336,8 +336,8 @@ def get_user(user_id):
         'position': user.position,
         'department': user.department,
         'is_active': user.is_active,
-        'created_at': user.created_at.isoformat() if user.created_at else None,
-        'last_login': user.last_login.isoformat() if user.last_login else None,
+        'created_at': to_utc_iso(user.created_at) if user.created_at else None,
+        'last_login': to_utc_iso(user.last_login) if user.last_login else None,
         'avatar': getattr(user, 'avatar', ''),
         'email_notification_enabled': getattr(user, 'email_notification_enabled', True),
         'email_on_bug_assigned': getattr(user, 'email_on_bug_assigned', True),
@@ -390,8 +390,8 @@ def get_user_home(user_id):
         'position': user.position,
         'department': user.department,
         'is_active': user.is_active,
-        'created_at': user.created_at.isoformat() if user.created_at else None,
-        'last_login': user.last_login.isoformat() if user.last_login else None,
+        'created_at': to_utc_iso(user.created_at) if user.created_at else None,
+        'last_login': to_utc_iso(user.last_login) if user.last_login else None,
         'avatar': getattr(user, 'avatar', ''),
         'employee_id': getattr(user, 'employee_id', ''),
         'company_phone': getattr(user, 'company_phone', ''),
@@ -424,7 +424,7 @@ def get_user_home(user_id):
             'description': activity.description,
             'target_type': activity.target_type,
             'target_id': activity.target_id,
-            'created_at': activity.created_at.isoformat() if activity.created_at else None
+            'created_at': to_utc_iso(activity.created_at) if activity.created_at else None
         }
         
         if activity.target_type == 'bug':
@@ -1390,9 +1390,9 @@ def export_users(format_type):
             output_bytes,
             mimetype='text/csv;charset=utf-8',
             as_attachment=True,
-            download_name=f'users_export_{datetime.datetime.now().strftime("%Y%m%d_%H%M%S")}.csv'
+            download_name=f'users_export_{datetime.naive_now().strftime("%Y%m%d_%H%M%S")}.csv'
         ))
-        filename = f'users_export_{datetime.datetime.now().strftime("%Y%m%d_%H%M%S")}.csv'
+        filename = f'users_export_{datetime.naive_now().strftime("%Y%m%d_%H%M%S")}.csv'
         response.headers['Content-Disposition'] = f'attachment; filename="{filename}"'
         # CORS 由全局 after_request 白名单统一处理；仅暴露下载头供前端读取文件名
         response.headers['Access-Control-Expose-Headers'] = 'Content-Disposition'
@@ -1452,7 +1452,7 @@ def export_users(format_type):
             output_bytes = output.getvalue()
             output.close()
             output = BytesIO(output_bytes)
-            filename = f'users_export_{datetime.datetime.now().strftime("%Y%m%d_%H%M%S")}.xlsx'
+            filename = f'users_export_{datetime.naive_now().strftime("%Y%m%d_%H%M%S")}.xlsx'
             response = make_response(send_file(
                 output,
                 mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -1740,8 +1740,8 @@ def get_department_members(department_name):
             'position': user.position,
             'department': user.department,
             'is_active': user.is_active,
-            'created_at': user.created_at.isoformat() if user.created_at else None,
-            'last_login': user.last_login.isoformat() if user.last_login else None,
+            'created_at': to_utc_iso(user.created_at) if user.created_at else None,
+            'last_login': to_utc_iso(user.last_login) if user.last_login else None,
             'employee_id': getattr(user, 'employee_id', ''),
             'company_phone': getattr(user, 'company_phone', ''),
             'mobile_phone': getattr(user, 'mobile_phone', ''),
@@ -2024,8 +2024,8 @@ def get_position_members(position_name):
             'position': user.position,
             'department': user.department,
             'is_active': user.is_active,
-            'created_at': user.created_at.isoformat() if user.created_at else None,
-            'last_login': user.last_login.isoformat() if user.last_login else None,
+            'created_at': to_utc_iso(user.created_at) if user.created_at else None,
+            'last_login': to_utc_iso(user.last_login) if user.last_login else None,
             'employee_id': getattr(user, 'employee_id', ''),
             'company_phone': getattr(user, 'company_phone', ''),
             'mobile_phone': getattr(user, 'mobile_phone', ''),
@@ -2401,8 +2401,8 @@ def _build_user_data(user):
         'position': user.position,
         'department': user.department,
         'is_active': user.is_active,
-        'created_at': user.created_at.isoformat() if user.created_at else None,
-        'last_login': user.last_login.isoformat() if user.last_login else None,
+        'created_at': to_utc_iso(user.created_at) if user.created_at else None,
+        'last_login': to_utc_iso(user.last_login) if user.last_login else None,
         'employee_id': getattr(user, 'employee_id', ''),
         'company_phone': getattr(user, 'company_phone', ''),
         'mobile_phone': getattr(user, 'mobile_phone', ''),

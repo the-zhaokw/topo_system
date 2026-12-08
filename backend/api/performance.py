@@ -9,6 +9,7 @@ from flask_restful import Api, Resource
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from functools import wraps
 from datetime import datetime, timedelta
+from utils.time_utils import naive_now
 import time
 import json
 import hashlib
@@ -29,7 +30,7 @@ def cache_get(key):
     """获取缓存"""
     if key in _cache:
         entry = _cache[key]
-        if entry['expires'] > datetime.now():
+        if entry['expires'] > naive_now():
             _cache_stats['hits'] += 1
             return entry['value']
         else:
@@ -41,7 +42,7 @@ def cache_set(key, value, ttl=300):
     """设置缓存，默认5分钟"""
     _cache[key] = {
         'value': value,
-        'expires': datetime.now() + timedelta(seconds=ttl)
+        'expires': naive_now() + timedelta(seconds=ttl)
     }
 
 def cache_clear(prefix=None):

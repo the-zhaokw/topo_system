@@ -7,7 +7,7 @@ from flask_restful import Api, Resource
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from sqlalchemy import and_, or_, func
 from datetime import datetime, timedelta
-from utils.time_utils import now_china
+from utils.time_utils import to_utc_iso, naive_now, now_china
 import json
 
 
@@ -213,7 +213,7 @@ class AuditLogListResource(Resource):
                 'resource_id': log.resource_id,
                 'details': _safe_json_loads(log.details) if log.details else None,
                 'ip_address': log.ip_address,
-                'created_at': log.created_at.isoformat() if log.created_at else None
+                'created_at': to_utc_iso(log.created_at) if log.created_at else None
             })
         
         return {
@@ -346,7 +346,7 @@ class AuditLogExportResource(Resource):
                     output,
                     mimetype='text/csv',
                     as_attachment=True,
-                    download_name=f'audit_log_{datetime.now().strftime("%Y%m%d_%H%M%S")}.csv'
+                    download_name=f'audit_log_{naive_now().strftime("%Y%m%d_%H%M%S")}.csv'
                 )
             else:  # excel
                 output = BytesIO()
@@ -357,7 +357,7 @@ class AuditLogExportResource(Resource):
                     output,
                     mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
                     as_attachment=True,
-                    download_name=f'audit_log_{datetime.now().strftime("%Y%m%d_%H%M%S")}.xlsx'
+                    download_name=f'audit_log_{naive_now().strftime("%Y%m%d_%H%M%S")}.xlsx'
                 )
         except ImportError:
             return {'error': '导出功能需要 pandas 和 openpyxl，请安装: pip install pandas openpyxl'}, 500

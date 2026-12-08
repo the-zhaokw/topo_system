@@ -3,6 +3,7 @@
 提供基础模型类和通用枚举基类
 """
 from datetime import datetime, timezone
+from utils.time_utils import naive_now, to_utc_iso
 from config.extensions import db
 import enum
 
@@ -15,8 +16,8 @@ class BaseModel(db.Model):
     __abstract__ = True
     
     id = db.Column(db.Integer, primary_key=True)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=naive_now)
+    updated_at = db.Column(db.DateTime, default=naive_now, onupdate=naive_now)
     
     def to_dict(self):
         """
@@ -30,10 +31,7 @@ class BaseModel(db.Model):
             value = getattr(self, column.name)
             # 处理日期时间类型
             if isinstance(value, datetime):
-                if value.tzinfo is None:
-                    value = value.isoformat() + 'Z' if value else None
-                else:
-                    value = value.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z') if value else None
+                value = to_utc_iso(value)
             result[column.name] = value
         return result
     

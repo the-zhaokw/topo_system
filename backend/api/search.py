@@ -8,6 +8,7 @@ from flask_jwt_extended import jwt_required, get_jwt_identity
 from utils.api_response import clamp_pagination
 from sqlalchemy import or_, and_, func, text
 from datetime import datetime
+from utils.time_utils import to_utc_iso
 
 search_bp = Blueprint('search', __name__, url_prefix='/search')
 search_api = Api(search_bp)
@@ -98,7 +99,7 @@ class GlobalSearchResource(Resource):
                     'priority': str(bug.priority) if bug.priority else None,
                     'severity': str(bug.severity) if bug.severity else None,
                     'url': f'/bugs/{bug.id}',
-                    'created_at': bug.created_at.isoformat() if bug.created_at else None
+                    'created_at': to_utc_iso(bug.created_at) if bug.created_at else None
                 })
         
         # 搜索 Projects
@@ -120,7 +121,7 @@ class GlobalSearchResource(Resource):
                     'description': project.description[:100] if project.description else None,
                     'status': str(project.status) if project.status else None,
                     'url': f'/projects/{project.id}',
-                    'created_at': project.created_at.isoformat() if project.created_at else None
+                    'created_at': to_utc_iso(project.created_at) if project.created_at else None
                 })
         
         # 搜索 Users
@@ -168,7 +169,7 @@ class GlobalSearchResource(Resource):
                         'specification': material.spec,
                         'category': material.category,
                         'url': f'/materials/{material.id}',
-                        'created_at': material.created_at.isoformat() if material.created_at else None
+                        'created_at': to_utc_iso(material.created_at) if material.created_at else None
                     })
             except:
                 pass  # Material 模型字段可能不同
@@ -194,7 +195,7 @@ class GlobalSearchResource(Resource):
                         'status': str(contract.status) if contract.status else None,
                         'total_amount': contract.total_amount,
                         'url': f'/contracts/{contract.id}',
-                        'created_at': contract.created_at.isoformat() if contract.created_at else None
+                        'created_at': to_utc_iso(contract.created_at) if contract.created_at else None
                     })
             except:
                 pass

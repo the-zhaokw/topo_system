@@ -7,6 +7,7 @@ from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from sqlalchemy import func, extract, case
 from datetime import datetime, timedelta
+from utils.time_utils import naive_now, to_utc_iso
 import json
 
 # 延迟导入数据库模型
@@ -66,7 +67,7 @@ def get_global_delivery_dashboard():
         )
         region_stats[region]['delayed_sites'] += sum(
             1 for d in deliveries 
-            if d.planned_date and d.planned_date < datetime.now() 
+            if d.planned_date and d.planned_date < naive_now() 
             and d.status not in ['accepted', 'closed']
         )
     
@@ -115,7 +116,7 @@ def get_global_delivery_dashboard():
         'region_breakdown': region_stats,
         'equipment_breakdown': equipment_stats,
         'top_regions': [{'region': r[0], 'amount': r[1]} for r in top_regions],
-        'last_updated': datetime.now().isoformat(),
+        'last_updated': to_utc_iso(naive_now()),
         'message': '全球交付看板数据获取成功'
     })
 
@@ -141,7 +142,7 @@ def get_revenue_forecast():
     
     # 月度收入预测
     monthly_forecast = {}
-    current_month = datetime.now().replace(day=1)
+    current_month = naive_now().replace(day=1)
     
     for i in range(months):
         month_key = (current_month + timedelta(days=30*i)).strftime('%Y-%m')
@@ -241,7 +242,7 @@ def get_revenue_forecast():
         'forecast_summary': forecast_summary,
         'type_breakdown': type_breakdown,
         'forecast_period_months': months,
-        'generated_at': datetime.now().isoformat(),
+        'generated_at': to_utc_iso(naive_now()),
         'message': '收入预测数据生成成功'
     })
 
@@ -355,7 +356,7 @@ def get_risk_analysis():
         'top_risk_regions': [{'region': r[0], 'high_risk_count': r[1]} for r in top_risk_regions],
         'overall_risk_index': overall_risk_index,
         'total_contracts': total_contracts,
-        'generated_at': datetime.now().isoformat(),
+        'generated_at': to_utc_iso(naive_now()),
         'message': '风险分析数据生成成功'
     })
 
@@ -372,13 +373,13 @@ def get_type_analysis():
     query = db.session.query(Contract)
     
     if time_range == 'last_30_days':
-        cutoff_date = datetime.now() - timedelta(days=30)
+        cutoff_date = naive_now() - timedelta(days=30)
         query = query.filter(Contract.created_at >= cutoff_date)
     elif time_range == 'last_90_days':
-        cutoff_date = datetime.now() - timedelta(days=90)
+        cutoff_date = naive_now() - timedelta(days=90)
         query = query.filter(Contract.created_at >= cutoff_date)
     elif time_range == 'last_year':
-        cutoff_date = datetime.now() - timedelta(days=365)
+        cutoff_date = naive_now() - timedelta(days=365)
         query = query.filter(Contract.created_at >= cutoff_date)
     
     contracts = query.all()
@@ -437,7 +438,7 @@ def get_type_analysis():
         'type_statistics': dict(sorted_types),
         'time_range': time_range,
         'total_contracts': len(contracts),
-        'generated_at': datetime.now().isoformat(),
+        'generated_at': to_utc_iso(naive_now()),
         'message': '合同类型分析数据生成成功'
     })
 
@@ -524,7 +525,7 @@ def get_regional_performance():
         'regional_performance': dict(sorted_regions),
         'total_regions': len(region_stats),
         'total_revenue': total_revenue,
-        'generated_at': datetime.now().isoformat(),
+        'generated_at': to_utc_iso(naive_now()),
         'message': '区域绩效分析数据生成成功'
     })
 
@@ -545,7 +546,7 @@ def get_executive_dashboard():
     ).scalar()
     
     # 本月新增合同
-    current_month_start = datetime.now().replace(day=1)
+    current_month_start = naive_now().replace(day=1)
     new_contracts_this_month = db.session.query(func.count(Contract.id)).filter(
         Contract.created_at >= current_month_start
     ).scalar()
@@ -620,6 +621,6 @@ def get_executive_dashboard():
         },
         'top_regions': top_regions,
         'contract_type_distribution': contract_types,
-        'last_updated': datetime.now().isoformat(),
+        'last_updated': to_utc_iso(naive_now()),
         'message': '高管驾驶舱数据获取成功'
     })

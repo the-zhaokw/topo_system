@@ -162,6 +162,52 @@ def get_allowed_transitions(status):
     return transitions
 
 
+# 流转时需要在活动/审计记录中留痕的原因类字段
+TRACE_FIELD_LABELS = {
+    'resolution': '解决方案',
+    'resolution_version': '解决版本',
+    'reopen_reason': '重开原因',
+    'reject_reason': '拒绝原因',
+    'verification_notes': '验证说明',
+}
+
+
+def build_transition_field_changes(from_status, to_status, data=None):
+    """构造统一的状态变更字段记录，避免各流转入口遗漏原因字段。"""
+    changes = [{
+        'field': 'status',
+        'field_label': '状态',
+        'old_value': normalize_status(from_status),
+        'new_value': normalize_status(to_status),
+    }]
+    payload = data or {}
+    for field, label in TRACE_FIELD_LABELS.items():
+        value = payload.get(field)
+        if isinstance(value, str):
+            value = value.strip()
+        if value not in (None, ''):
+            changes.append({
+                'field': field,
+                'field_label': label,
+                'old_value': '',
+                'new_value': value,
+            })
+    return changes
+
+
+def get_transition_reason_summary(data=None):
+    """返回用于审计详情的原因摘要，保证必填原因不会丢失。"""
+    payload = data or {}
+    parts = []
+    for field, label in TRACE_FIELD_LABELS.items():
+        value = payload.get(field)
+        if isinstance(value, str):
+            value = value.strip()
+        if value not in (None, ''):
+            parts.append(f'{label}: {value}')
+    return '，'.join(parts)
+
+
 def validate_transition(from_status, to_status, data=None):
     """校验状态流转是否合法。返回 (是否允许, 错误信息)。"""
     current = normalize_status(from_status)

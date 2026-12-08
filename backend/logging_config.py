@@ -3,6 +3,7 @@ import logging.handlers
 import os
 import uuid
 from datetime import datetime
+from utils.time_utils import naive_now
 from flask import request, g, jsonify
 import json
 
@@ -348,7 +349,7 @@ def setup_request_logging(app):
         if request.method == 'OPTIONS':
             return None
             
-        g.start_time = datetime.now()
+        g.start_time = naive_now()
         g.request_id = str(uuid.uuid4())
         
         # 获取用户信息
@@ -370,7 +371,7 @@ def setup_request_logging(app):
     def after_request(response):
         """记录请求完成信息"""
         if hasattr(g, 'start_time'):
-            duration = (datetime.now() - g.start_time).total_seconds() * 1000
+            duration = (naive_now() - g.start_time).total_seconds() * 1000
             username = getattr(g, 'username', 'anonymous')
             
             log_manager.log_request(

@@ -4,7 +4,7 @@
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from datetime import datetime
-from utils.time_utils import now_china
+from utils.time_utils import to_utc_iso, now_china, parse_iso_date
 from utils.api_response import clamp_pagination, error_response
 import json
 import logging
@@ -70,7 +70,7 @@ def get_work_logs():
         work_query = WorkLog.query.filter(WorkLog.user_id == int(current_user_id))
 
     if log_date:
-        work_query = work_query.filter(WorkLog.log_date >= datetime.fromisoformat(log_date))
+        work_query = work_query.filter(WorkLog.log_date >= parse_iso_date(log_date))
     if work_type:
         work_query = work_query.filter(WorkLog.work_type == work_type)
     if status:
@@ -92,7 +92,7 @@ def get_work_logs():
         project_query = ProjectLog.query.filter(ProjectLog.created_by == int(current_user_id))
 
     if log_date:
-        project_query = project_query.filter(ProjectLog.logged_at >= datetime.fromisoformat(log_date))
+        project_query = project_query.filter(ProjectLog.logged_at >= parse_iso_date(log_date))
     if work_type:
         project_query = project_query.filter(ProjectLog.log_type == work_type)
     if status:
@@ -108,7 +108,7 @@ def get_work_logs():
         log_dict['project_log_id'] = log.id
         log_dict['user_id'] = log.created_by
         log_dict['user_name'] = log_dict.get('creator_name', '')
-        log_dict['log_date'] = log.logged_at.isoformat() if log.logged_at else (log.created_at.isoformat() if log.created_at else None)
+        log_dict['log_date'] = to_utc_iso(log.logged_at) if log.logged_at else (log.created_at.isoformat() if log.created_at else None)
         log_dict['work_type'] = log.log_type
         log_dict['hours_spent'] = 0
         if log.status in ('published', 'archived'):
@@ -173,7 +173,7 @@ def get_department_work_logs():
     keyword = (request.args.get('keyword') or '').strip()
 
     if log_date:
-        query = query.filter(WorkLog.log_date >= datetime.fromisoformat(log_date))
+        query = query.filter(WorkLog.log_date >= parse_iso_date(log_date))
     if work_type:
         query = query.filter(WorkLog.work_type == work_type)
     if status:
@@ -265,7 +265,7 @@ def create_work_log():
         user_id=int(current_user_id),
         title=filtered_data.get('title'),
         content=filtered_data.get('content'),
-        log_date=datetime.fromisoformat(filtered_data.get('log_date')),
+        log_date=parse_iso_date(filtered_data.get('log_date')),
         work_type=filtered_data.get('work_type', 'daily'),
         project_id=filtered_data.get('project_id'),
         hours_spent=filtered_data.get('hours_spent', 0.0),
@@ -363,7 +363,7 @@ def update_work_log(log_id):
         work_log.content = data['content']
 
     if 'log_date' in data:
-        new_date = datetime.fromisoformat(data['log_date'])
+        new_date = parse_iso_date(data['log_date'])
         if new_date != work_log.log_date:
             field_changes.append({'field': 'log_date', 'old_value': work_log.log_date.isoformat(), 'new_value': data['log_date']})
             work_log.log_date = new_date

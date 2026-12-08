@@ -9,7 +9,7 @@ from flask_jwt_extended import jwt_required, get_jwt_identity
 from functools import wraps
 from datetime import datetime, timedelta
 from sqlalchemy import func
-from utils.time_utils import now_china
+from utils.time_utils import now_china, naive_now, parse_iso_date
 import json
 import io
 
@@ -102,7 +102,7 @@ def get_requirement_trend(project_id):
 
         days = request.args.get('days', 30, type=int)
         days = max(1, min(days or 30, 365))
-        start_dt = datetime.utcnow() - timedelta(days=days - 1)
+        start_dt = naive_now() - timedelta(days=days - 1)
 
         rows = db.session.query(
             func.date(RequirementItem.created_at).label('date'),
@@ -1513,7 +1513,7 @@ def initiate_item_review(item_id):
         deadline = data.get('deadline')
         if deadline:
             try:
-                deadline_dt = datetime.fromisoformat(str(deadline).replace('Z', ''))
+                deadline_dt = parse_iso_date(str(deadline))
             except (ValueError, TypeError):
                 deadline_dt = None
 

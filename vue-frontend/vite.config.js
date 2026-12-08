@@ -131,6 +131,9 @@ export default defineConfig({
           if (/\/node_modules\/(@vue|vue|vue-router|pinia|vue-demi)\//.test(p)) {
             return 'vue-vendor'
           }
+          if (p.includes('/node_modules/echarts/') || p.includes('/node_modules/zrender/')) {
+            return 'echarts'
+          }
           if (/\/node_modules\/(axios|dayjs)\//.test(p)) {
             return 'utils'
           }
@@ -151,6 +154,9 @@ export default defineConfig({
         }
       }
     },
+    // element-plus 作为独立 vendor chunk 约 1MB，属于按需路由加载的第三方库，
+    // 不是无效代码；提高阈值避免每次构建出现无意义的告警。
+    chunkSizeWarningLimit: 1200,
     // 压缩配置
     minify: 'esbuild',
     // 源码映射（生产环境关闭）
