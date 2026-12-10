@@ -266,12 +266,13 @@ const departmentCount = computed(() => {
 })
 const totalViews = computed(() => pages.value.reduce((sum, p) => sum + (p.view_count || 0), 0))
 
+// 路由参数统一使用明文标题，API 返回的 slug 是编码形式，仅用于 API 请求
 const currentSlug = computed(() => route.params.slug || '')
 const isHome = computed(() => !currentSlug.value || currentSlug.value === HOME)
-const currentPageMeta = computed(() => pages.value.find(x => x.slug === currentSlug.value))
+const currentPageMeta = computed(() => pages.value.find(x => x.title === currentSlug.value))
 const currentTitle = computed(() => {
   if (isHome.value) return '晨晓科技 · 首页'
-  return currentPageMeta.value?.display || decodeURIComponent(currentSlug.value)
+  return currentPageMeta.value?.display || currentSlug.value
 })
 const currentDepartment = computed(() => currentPageMeta.value?.department || '')
 
@@ -294,7 +295,7 @@ const treeData = computed(() => {
       id: `dept-${dept}`,
       label: `${dept} (${items.length})`,
       isDept: true,
-      children: items.map((it, i) => ({ id: `dept-${dept}-${i}`, label: it.display || it.title, slug: it.slug, title: it.title }))
+      children: items.map((it, i) => ({ id: `dept-${dept}-${i}`, label: it.display || it.title, slug: it.title, title: it.title }))
     })
   }
   return nodes
@@ -327,13 +328,13 @@ function reloadOverview() {
   loadOverview().then(() => loadPage(currentSlug.value))
 }
 
-async function loadPage(slug) {
+async function loadPage(title) {
   pageLoading.value = true
   pageNotFound.value = false
   try {
-    const target = slug || HOME
-    // slug 已是 URL 编码形式（如 %E5%B7%A5...），不可再 encodeURIComponent 否则双重编码
-    const data = await api.get(`/wiki/page/${target}`)
+    const target = title || HOME
+    // 路由参数是明文标题；调用 API 时编码一次（后端按 title 匹配）
+    const data = await api.get(`/wiki/page/${encodeURIComponent(target)}`)
     if (data.success) {
       currentHtml.value = data.page.content || ''
       currentPageInfo.value = data.page
@@ -357,10 +358,13 @@ async function loadPage(slug) {
   }
 }
 
-function openPage(slug) {
+function openPage(value) {
   searchQuery.value = ''
-  if (!slug || slug === HOME) router.push({ name: 'Wiki' })
-  else router.push({ name: 'WikiPage', params: { slug } })
+  // 兼容正文内链的编码 slug 与目录树的明文标题，统一解码为明文标题
+  let title = value || ''
+  try { title = decodeURIComponent(title) } catch (e) { /* 保留原值 */ }
+  if (!title || title === HOME) router.push({ name: 'Wiki' })
+  else router.push({ name: 'WikiPage', params: { slug: title } })
 }
 
 function goHome() {
@@ -437,7 +441,7 @@ function autoMatchPage(text) {
 }
 
 // 当前正在编辑的页面 —— 作为内链的默认目标
-const editingPage = computed(() => pages.value.find(p => p.slug === editForm.value.slug) || null)
+const editingPage = computed(() => pages.value.find(p => p.title === editForm.value.title) || null)
 
 // 目标页面：输入文字能匹配到就用匹配的，否则默认当前正在编辑的页面
 const autoMatchedPage = computed(() => autoMatchPage(linkForm.value.text) || editingPage.value)
@@ -471,7 +475,7 @@ function openEdit() {
   isEditing.value = true
   editForm.value = {
     slug: currentSlug.value || HOME,
-    title: isHome.value ? HOME : (currentPageMeta.value?.title || decodeURIComponent(currentSlug.value)),
+    title: isHome.value ? HOME : (currentPageMeta.value?.title || currentSlug.value),
     department: currentDepartment.value,
     content: currentHtml.value
   }
@@ -491,15 +495,15 @@ async function savePage() {
       content: editForm.value.content
     }
     const res = isEditing.value
-      ? await api.put(`/wiki/page/${editForm.value.slug || HOME}`, payload)
+      ? await api.put(`/wiki/page/${encodeURIComponent(editForm.value.title)}`, payload)
       : await api.post('/wiki/page', payload)
     if (res.success) {
       ElMessage.success(isEditing.value ? '页面已更新' : '页面已创建')
       editDialogVisible.value = false
       await loadOverview()
-      const slug = res.page.slug
-      if (isEditing.value && slug !== currentSlug.value) openPage(slug)
-      else await loadPage(slug)
+      const newTitle = res.page.title
+      if (isEditing.value && newTitle !== currentSlug.value) openPage(newTitle)
+      else await loadPage(newTitle)
     } else {
       ElMessage.error(res.error || '保存失败')
     }
@@ -519,7 +523,7 @@ async function handleDelete() {
       '删除页面',
       { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' }
     )
-    const data = await api.delete(`/wiki/page/${target}`)
+    const data = await api.delete(`/wiki/page/${encodeURIComponent(target)}`)
     if (data.success) {
       ElMessage.success('页面已删除')
       await loadOverview()
