@@ -97,14 +97,13 @@ TRANSITIONS = {
         {'to': 'resolved', 'label': '标记解决', 'required_fields': ['resolution']},
         {'to': 'reopened', 'label': '验证失败', 'required_fields': ['reopen_reason']},
     ],
+    # 已解决的下一步固定为验证通过，不再直接关闭或重开
     'resolved': [
         {'to': 'verified', 'label': '验证通过', 'required_fields': ['verification_notes']},
-        {'to': 'closed', 'label': '关闭'},
-        {'to': 'reopened', 'label': '重新打开', 'required_fields': ['reopen_reason']},
     ],
+    # 已验证代表验证已通过，下一步只允许关闭；如需返工，应在 fixed/resolved 阶段打回
     'verified': [
         {'to': 'closed', 'label': '关闭'},
-        {'to': 'reopened', 'label': '重新打开', 'required_fields': ['reopen_reason']},
     ],
     'closed': [
         {'to': 'reopened', 'label': '重新打开', 'required_fields': ['reopen_reason']},

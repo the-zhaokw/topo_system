@@ -2,10 +2,11 @@
 
 import os
 import re
+import html as html_lib
 import logging
-import uuid
 import pandas as pd
 from io import BytesIO
+from html.parser import HTMLParser
 from flask import Blueprint, request, jsonify, send_file, make_response
 from datetime import datetime
 from utils.time_utils import naive_now, now_china, parse_iso_date
@@ -77,6 +78,134 @@ def require_bug_status_permission():
             return f(*args, **kwargs)
         return wrapper
     return decorator
+
+
+class _CommentHtmlSanitizer(HTMLParser):
+    """Bug 评论 HTML 白名单清洗：仅保留文本格式和评论图片。"""
+
+    ALLOWED_TAGS = {'p', 'br', 'div', 'span', 'strong', 'b', 'em', 'i', 'u', 's', 'img'}
+    VOID_TAGS = {'br', 'img'}
+    IGNORED_TAGS = {'script', 'style', 'iframe', 'object', 'embed', 'link', 'meta'}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+        self.open_tags = []
+        self.ignored_tags = []
+
+    def _safe_style(self, style, tag):
+        declarations = []
+        for item in (style or '').split(';'):
+            name, sep, value = item.partition(':')
+            if not sep:
+                continue
+            name = name.strip().lower()
+            value = value.strip().lower()
+            if tag == 'img':
+                if name == 'width' and re.fullmatch(r'\d{1,4}px', value):
+                    declarations.append(f'width:{value}')
+                elif name == 'max-width' and value in {'100%', 'none'}:
+                    declarations.append(f'max-width:{value}')
+                elif name == 'height' and value == 'auto':
+                    declarations.append('height:auto')
+            elif name == 'text-align' and value in {'left', 'center', 'right', 'justify'}:
+                declarations.append(f'text-align:{value}')
+        return ';'.join(declarations)
+
+    def _build_attrs(self, tag, attrs):
+        allowed = {'style', 'class', 'contenteditable'} if tag != 'img' else {'src', 'alt', 'style'}
+        result = []
+        for name, value in attrs:
+            name = (name or '').lower()
+            if name not in allowed or value is None:
+                continue
+            value = value.strip()
+            if name == 'src':
+                is_data_image = bool(re.match(
+                    r'^data:image/(png|jpe?g|gif|webp|bmp);base64,[a-zA-Z0-9+/=\s]+$',
+                    value, re.I
+                ))
+                if not (value.startswith('/uploads/') or is_data_image or re.match(r'^https?://', value, re.I)):
+                    continue
+            elif name == 'style':
+                value = self._safe_style(value, tag)
+            elif name == 'class' and not re.fullmatch(r'[a-zA-Z0-9 _-]{1,100}', value):
+                continue
+            elif name == 'contenteditable' and value.lower() != 'false':
+                continue
+            if value:
+                result.append(f' {name}="{html_lib.escape(value, quote=True)}"')
+        return ''.join(result)
+
+    def handle_starttag(self, tag, attrs):
+        tag = (tag or '').lower()
+        if tag in self.IGNORED_TAGS:
+            self.ignored_tags.append(tag)
+            return
+        if self.ignored_tags or tag not in self.ALLOWED_TAGS:
+            return
+        self.parts.append(f'<{tag}{self._build_attrs(tag, attrs)}>')
+        if tag not in self.VOID_TAGS:
+            self.open_tags.append(tag)
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        if (tag or '').lower() not in self.VOID_TAGS:
+            self.handle_endtag(tag)
+
+    def handle_endtag(self, tag):
+        tag = (tag or '').lower()
+        if self.ignored_tags:
+            if tag == self.ignored_tags[-1]:
+                self.ignored_tags.pop()
+            return
+        if tag not in self.open_tags:
+            return
+        while self.open_tags:
+            opened = self.open_tags.pop()
+            self.parts.append(f'</{opened}>')
+            if opened == tag:
+                break
+
+    def handle_data(self, data):
+        if not self.ignored_tags:
+            self.parts.append(html_lib.escape(data, quote=False))
+
+    def get_sanitized_html(self):
+        while self.open_tags:
+            self.parts.append(f'</{self.open_tags.pop()}>')
+        return ''.join(self.parts)
+
+
+def sanitize_comment_html(value):
+    parser = _CommentHtmlSanitizer()
+    parser.feed(value or '')
+    parser.close()
+    return parser.get_sanitized_html()
+
+
+def comment_html_to_text(value):
+    """提取评论纯文本，用于 @提及通知与搜索兼容。"""
+    without_tags = re.sub(r'<[^>]+>', ' ', value or '')
+    text = html_lib.unescape(without_tags)
+    return re.sub(r'\s+', ' ', text).strip()
+
+
+def prepare_comment_content(raw_content, content_format='text'):
+    """统一处理评论内容，返回 (content, mention_text, error)。"""
+    raw_content = str(raw_content or '').strip()
+    if not raw_content:
+        return '', '', '评论内容不能为空'
+
+    normalized_format = content_format if content_format in ('text', 'html') else 'text'
+    if normalized_format == 'html':
+        content = sanitize_comment_html(raw_content)
+        mention_text = comment_html_to_text(content)
+        if not mention_text and '<img' not in content:
+            return '', '', '评论内容不能为空'
+        return content, mention_text, None
+
+    return raw_content, raw_content, None
 
 
 from werkzeug.utils import secure_filename
@@ -736,29 +865,37 @@ def create_bug_comment(bug_id):
     if not bug:
         return jsonify({'success': False, 'message': '缺陷不存在', 'data': None}), 404
     
-    data = request.get_json()
-    if not data or not data.get('content'):
-        return jsonify({'success': False, 'message': '评论内容不能为空', 'data': None}), 400
-    
+    data = request.get_json() or {}
+    content, mention_text, error = prepare_comment_content(
+        data.get('content'), data.get('content_format', 'text')
+    )
+    if error:
+        return jsonify({'success': False, 'message': error, 'data': None}), 400
+
+    content_format = data.get('content_format', 'text')
+    if content_format not in ('text', 'html'):
+        content_format = 'text'
+
     current_user_id = get_jwt_identity()
-    
+
     comment = Comment(
-        content=data['content'],
+        content=content,
+        content_format=content_format,
         created_by=int(current_user_id),
         commentable_type='bug',
         commentable_id=bug_id
     )
-    
+
     db = get_db()
     db.session.add(comment)
     db.session.commit()
-    
+
     comment_dict = comment.to_dict()
-    
+
     # 发送@提及通知（评论发布后触发，失败不影响评论创建结果）
     try:
         send_mention_notifications(
-            comment_text=data['content'],
+            comment_text=mention_text,
             comment_id=comment.id,
             bug_id=bug_id,
             created_by_user_id=int(current_user_id)
@@ -772,6 +909,91 @@ def create_bug_comment(bug_id):
         'message': '评论创建成功',
         'data': {'comment': comment_dict}
     }), 201
+
+
+# 编辑缺陷评论（仅作者或超级管理员）
+@bugs_bp.route('/<int:bug_id>/comments/<int:comment_id>', methods=['PUT'])
+@jwt_required()
+@require_bug_permission('bug:comment')
+def update_bug_comment(bug_id, comment_id):
+    """编辑自己发表的 Bug 评论。"""
+    User, Project, ProjectMember, BugStatus, Severity, Priority, Bug, Comment, Attachment, Activity, send_mention_notifications = get_models()
+
+    bug = Bug.query.get(bug_id)
+    if not bug:
+        return jsonify({'success': False, 'message': '缺陷不存在', 'data': None}), 404
+
+    comment = Comment.query.filter_by(
+        id=comment_id,
+        commentable_type='bug',
+        commentable_id=bug_id
+    ).first()
+    if not comment:
+        return jsonify({'success': False, 'message': '评论不存在', 'data': None}), 404
+
+    current_user_id = int(get_jwt_identity())
+    current_user = User.query.get(current_user_id)
+    if comment.created_by != current_user_id and not _is_system_admin(current_user):
+        return jsonify({'success': False, 'message': '只能编辑自己的评论', 'data': None}), 403
+
+    data = request.get_json() or {}
+    content, _mention_text, error = prepare_comment_content(
+        data.get('content'), data.get('content_format', 'text')
+    )
+    if error:
+        return jsonify({'success': False, 'message': error, 'data': None}), 400
+
+    content_format = data.get('content_format', 'text')
+    if content_format not in ('text', 'html'):
+        content_format = 'text'
+
+    db = get_db()
+    comment.content = content
+    comment.content_format = content_format
+    db.session.commit()
+
+    return jsonify({
+        'success': True,
+        'message': '评论更新成功',
+        'data': {'comment': comment.to_dict()}
+    })
+
+
+# 删除缺陷评论（仅作者或超级管理员）
+@bugs_bp.route('/<int:bug_id>/comments/<int:comment_id>', methods=['DELETE'])
+@jwt_required()
+@require_bug_permission('bug:comment')
+def delete_bug_comment(bug_id, comment_id):
+    """删除评论，仅评论作者或系统管理员可操作。"""
+    User, Project, ProjectMember, BugStatus, Severity, Priority, Bug, Comment, Attachment, Activity, send_mention_notifications = get_models()
+
+    bug = Bug.query.get(bug_id)
+    if not bug:
+        return jsonify({'success': False, 'message': '缺陷不存在', 'data': None}), 404
+
+    comment = Comment.query.filter_by(
+        id=comment_id,
+        commentable_type='bug',
+        commentable_id=bug_id
+    ).first()
+    if not comment:
+        return jsonify({'success': False, 'message': '评论不存在', 'data': None}), 404
+
+    current_user_id = int(get_jwt_identity())
+    current_user = User.query.get(current_user_id)
+    if comment.created_by != current_user_id and not _is_system_admin(current_user):
+        return jsonify({'success': False, 'message': '只能删除自己的评论', 'data': None}), 403
+
+    db = get_db()
+    db.session.delete(comment)
+    db.session.commit()
+
+    return jsonify({
+        'success': True,
+        'message': '评论删除成功',
+        'data': {'id': comment_id}
+    })
+
 
 # 获取单个缺陷详情
 @bugs_bp.route('/<int:bug_id>', methods=['GET'])

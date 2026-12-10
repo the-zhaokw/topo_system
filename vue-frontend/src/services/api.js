@@ -228,6 +228,8 @@ export const apiService = {
     assignBug: (id, assigneeId) => api.put(`/bugs/${id}/assign`, { assignee_id: assigneeId }),
     getComments: (id) => api.get(`/bugs/${id}/comments`),
     addComment: (id, commentData) => api.post(`/bugs/${id}/comments`, commentData),
+    updateComment: (id, commentId, commentData) => api.put(`/bugs/${id}/comments/${commentId}`, commentData),
+    deleteComment: (id, commentId) => api.delete(`/bugs/${id}/comments/${commentId}`),
     uploadAttachment: (id, fileData) => api.post(`/bugs/${id}/attachments/upload`, fileData, {
       headers: { 'Content-Type': undefined }
     }),

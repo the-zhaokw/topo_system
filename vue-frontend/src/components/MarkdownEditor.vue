@@ -204,10 +204,11 @@ const prefixLine = async (prefix) => {
 .md-preview :deep(pre) {
   margin: 10px 0;
   padding: 12px;
+  border: 1px solid #e2e8f0;
   border-radius: 6px;
   overflow-x: auto;
-  background: #1f2937;
-  color: #e5e7eb;
+  background: #ffffff;
+  color: #000000;
 }
 
 .md-preview :deep(pre code) {

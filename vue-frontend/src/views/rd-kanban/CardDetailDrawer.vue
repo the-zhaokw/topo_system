@@ -667,6 +667,12 @@
           <el-tag v-if="previewMeta.truncated" size="small" type="warning" effect="dark">已截断</el-tag>
         </div>
         <pre v-if="previewLoading" v-loading="true" class="preview-loading">加载中...</pre>
+        <MarkdownEditor
+          v-else-if="previewIsMarkdown"
+          :model-value="previewContent"
+          preview-only
+          class="preview-markdown"
+        />
         <pre v-else class="preview-content">{{ previewContent }}</pre>
       </template>
       <template #footer>
@@ -686,6 +692,7 @@ import {
   List, Sunny, CopyDocument, CaretBottom, Warning, UserFilled, Lock, View,
 } from '@element-plus/icons-vue'
 import rdKanbanService from '@/services/rdKanbanService'
+import MarkdownEditor from '@/components/MarkdownEditor.vue'
 import { useUserStore } from '@/stores/user'
 import api from '@/services/api'
 
@@ -777,6 +784,7 @@ const IMAGE_EXTENSIONS = [
 const previewVisible = ref(false)
 const previewLoading = ref(false)
 const previewContent = ref('')
+const previewIsMarkdown = ref(false)
 const previewMeta = ref({}) // { encoding, size, line_count, truncated, original_name }
 const previewType = ref('text') // 'text' 或 'image'
 const previewImageUrl = ref('') // 图片预览的 blob URL
@@ -1287,6 +1295,7 @@ function onPreviewClose() {
   }
   previewType.value = 'text'
   previewContent.value = ''
+  previewIsMarkdown.value = false
   previewMeta.value = {}
 }
 async function previewAttachment(att) {
@@ -1330,8 +1339,9 @@ async function previewAttachment(att) {
       previewLoading.value = false
     }
   } else {
-    // 文本预览：保持原有逻辑
+    // 文本预览：md/markdown 走排版渲染，其余保持源码预览
     previewType.value = 'text'
+    previewIsMarkdown.value = ['md', 'markdown'].includes(getFileExt(att))
     try {
       const res = await rdKanbanService.getAttachmentRaw(att.id)
       if (res?.success) {
@@ -2409,8 +2419,9 @@ function iconColor(mime) {
 .rd-attachment-preview-dialog .preview-content {
   margin: 0;
   padding: 14px 16px;
-  background: #1e293b;
-  color: #e2e8f0;
+  background: #ffffff;
+  color: #000000;
+  border: 1px solid #e2e8f0;
   border-radius: 8px;
   font-family: 'JetBrains Mono', 'Cascadia Code', 'Fira Code', 'Consolas', 'Monaco', monospace;
   font-size: 13px;
@@ -2420,11 +2431,18 @@ function iconColor(mime) {
   max-height: 60vh;
   overflow: auto;
 }
+.rd-attachment-preview-dialog .preview-markdown :deep(.md-preview) {
+  max-height: 60vh !important;
+  overflow-y: auto !important;
+  background: #ffffff;
+  color: #000000;
+}
 .rd-attachment-preview-dialog .preview-loading {
   margin: 0;
   padding: 60px 16px;
-  background: #1e293b;
-  color: #94a3b8;
+  background: #ffffff;
+  color: #475569;
+  border: 1px solid #e2e8f0;
   border-radius: 8px;
   text-align: center;
   font-size: 14px;

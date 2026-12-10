@@ -1,6 +1,6 @@
 # TOPO系统
 
-一个功能完整的TOPO系统（组织架构管理与工作协同平台），基于Flask后端和Vue.js前端，集成了项目管理、Bug跟踪、物料管理、考勤管理、任务管理、合同管理、配送跟踪、需求管理、测试管理、用户权限管理、知识库、个人工作计划、风险管理、模块权限控制等综合功能。
+一个功能完整的 TOPO 系统（组织架构管理与工作协同平台），基于 Flask 后端和 Vue.js 前端，提供 Web 网站、微信小程序与官网三种客户端形态。系统集成了项目管理、Bug 跟踪、研发看板、需求管理、测试管理、物料管理（ERP 全链路）、合同管理、配送跟踪、考勤管理、个人计划、知识库、风险管理、用户权限与模块权限、通知中心、审计日志与监控等 21 个功能模块，覆盖企业研发与运营全场景。
 
 ## 文档导航
 
@@ -214,6 +214,14 @@
 - 微信小程序（项目、Bug、考勤、合同、库存、物料、风险、个人计划、通知等）
 - 离线缓存、PWA 风格主屏
 
+#### 22. 研发看板（项目级 Kanban）
+- 每个项目一张 9 列看板：远期需求、近期需求、正在开发、已完成、待测试、周报、客户问题、挂起问题、重要更新
+- 卡片支持拖拽换列、排序、编辑、删除、评论、反应（Reaction）与附件上传下载
+- 卡片可关联 Bug / 需求 / 任务等业务对象，并展示 8 种状态徽章
+- 周报列卡片支持一键自动汇总为 Markdown，并可发布
+- 客户问题列支持严重度（致命/严重/一般/轻微）与 SLA 时长（4/24/72/168 小时），提供 SLA 超时扫描
+- 客户问题支持解决 / 重开流程，提供看板统计、问题统计等聚合视图
+
 ## 技术栈
 
 ### 后端技术栈
@@ -223,7 +231,7 @@
 - **认证授权**:
   - Flask-JWT-Extended 4.5.3 - JWT Token认证
   - 自定义权限系统 - 基于角色的细粒度权限控制
-- **API开发**: Flask 蓝图（Blueprint） - 35+ 模块化 API
+- **API开发**: Flask 蓝图（Blueprint） - 36 个模块化 API
 - **实时通信**: Flask-SocketIO + WebSocket
 - **文件处理**:
   - Werkzeug - 文件上传管理
@@ -339,6 +347,27 @@ npm run dev
 - 前端地址: http://localhost:3333
 - 后端API: http://localhost:5000/api
 - API文档: http://localhost:5000/api/docs (如果启用了Swagger)
+
+### 单端口托管模式（可选）
+
+后端可同时托管前端构建产物，仅用一个端口提供完整服务，适合演示与打包分发：
+
+```bash
+# 1. 先构建前端
+cd vue-frontend && npm run build
+
+# 2. 设置环境变量并启动后端（默认 SERVE_FRONTEND=0，即 API-only）
+cd backend
+# Windows
+set SERVE_FRONTEND=1
+# Linux/macOS
+export SERVE_FRONTEND=1
+python run_app.py
+
+# 3. 访问 http://localhost:5000 即可同时使用前端与 API
+```
+
+> 更多部署细节（Nginx、systemd、Docker、HTTPS、备份恢复）见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)。
 
 ## 系统配置
 
@@ -626,6 +655,32 @@ VITE_UPLOAD_MAX_SIZE=16             # 上传文件最大大小（MB）
 - `GET  /api/risks/matrix` - 风险矩阵
 - 支持 risk_type、status、level、priority、category、assigned_to、search 筛选
 
+#### 25. ERP 物料扩展 API（`/api/materials` 下）
+- 计量单位：`/units`、`/units/{id}`、`/unit-conversions`
+- 供应商：`/suppliers`、`/suppliers/{id}`、`/supplier-materials`
+- 采购：`/requisitions`（申请审批）、`/purchase-orders`（订单审批）、`/purchase-orders/{id}/receive`（收货入库）
+- 销售：`/sales-orders`（订单审批）、`/sales-orders/{id}/ship`（发货出库）
+- 批次/预留/BOM：`/batches`、`/reservations`、`/boms`
+- 工作台与报表：`/erp/dashboard`、`/erp/report`
+
+#### 26. 研发看板 API（`/api/rd-kanban`）
+- `GET  /api/rd-kanban/{project_id}` - 获取项目看板（9 列数据）
+- `POST /api/rd-kanban` - 创建卡片
+- `PUT  /api/rd-kanban/{item_id}` - 更新卡片
+- `PUT  /api/rd-kanban/sort` / `/{item_id}/reorder` - 卡片排序与换列
+- `DELETE /api/rd-kanban/{item_id}` - 删除卡片
+- `GET/POST /api/rd-kanban/{item_id}/comments` - 卡片评论
+- `POST /api/rd-kanban/comments/{id}/react` - 评论反应
+- `GET/POST /api/rd-kanban/{item_id}/attachments` - 卡片附件
+- `GET  /api/rd-kanban/{item_id}/detail` - 卡片详情
+- `GET  /api/rd-kanban/{project_id}/stats` - 看板统计
+- `GET  /api/rd-kanban/{project_id}/weekly-summary` - 周报汇总（Markdown）
+- `POST /api/rd-kanban/{project_id}/weekly-summary/publish` - 发布周报
+- `GET  /api/rd-kanban/{project_id}/issue-stats` - 客户问题统计
+- `POST /api/rd-kanban/{item_id}/resolve` / `/reopen` - 客户问题解决/重开
+- `GET/POST /api/rd-kanban/{item_id}/links` - 关联业务对象
+- `POST /api/rd-kanban/{project_id}/sla/scan` - SLA 超时扫描
+
 ## 数据库结构
 
 ### 核心数据表结构
@@ -722,12 +777,31 @@ VITE_UPLOAD_MAX_SIZE=16             # 上传文件最大大小（MB）
 #### 14. 风险管理表
 - **risks**: 风险/问题（等级、优先级、概率/影响、敞口、关联Bug）
 
+#### 15. ERP 物料扩展表（18 张）
+- **erp_measurement_units / erp_unit_conversions**: 计量单位与换算
+- **erp_suppliers / erp_supplier_materials**: 供应商及供货价格清单
+- **erp_purchase_requisitions / erp_purchase_requisition_items**: 采购申请
+- **erp_purchase_orders / erp_purchase_order_items**: 采购订单
+- **erp_goods_receipts / erp_goods_receipt_items**: 采购收货
+- **erp_sales_orders / erp_sales_order_items**: 销售订单
+- **erp_delivery_notes / erp_delivery_note_items**: 销售发货
+- **erp_material_batches / erp_stock_reservations**: 批次与库存预留
+- **erp_material_boms / erp_material_bom_items**: 物料 BOM
+
+#### 16. 研发看板表（4 张）
+- **rd_kanban_items**: 看板卡片（列、排序、状态徽章、严重度、关联对象）
+- **rd_kanban_comments**: 卡片评论与反应
+- **rd_kanban_attachments**: 卡片附件
+- **rd_kanban_item_links**: 卡片与业务对象关联
+
+> 注：核心业务模型主要集中定义在 `backend/enhanced_app.py`，`backend/models/` 通过延迟导入提供统一访问入口；ERP 与权限模板模型独立维护在 `models/` 目录，避免循环导入与重复注册。当前数据库共 95+ 张表。
+
 ## 项目结构
 
 ```
 topo_system/
 ├── backend/                    # 后端Flask应用
-│   ├── api/                   # API路由目录（35个模块）
+│   ├── api/                   # API路由目录（36个模块）
 │   │   ├── activities.py      # 活动记录API
 │   │   ├── attendance.py      # 考勤管理API（24个接口）
 │   │   ├── audit.py           # 审计日志API
@@ -746,12 +820,14 @@ topo_system/
 │   │   ├── knowledge.py       # 知识库API（39个接口）
 │   │   ├── knowledge_pdf_fix.py # 知识库PDF补丁
 │   │   ├── materials.py       # 物料管理API
+│   │   ├── materials_erp.py   # ERP 物料扩展API（采购/销售/供应商/BOM）
 │   │   ├── monitoring.py      # 系统监控API
 │   │   ├── notifications.py   # 通知管理API
 │   │   ├── performance.py     # 性能监控API
 │   │   ├── personal_plan.py   # 个人计划API
 │   │   ├── project_logs.py    # 项目日志API
 │   │   ├── projects.py        # 项目管理API
+│   │   ├── rd_kanban.py       # 研发看板API（9列看板/周报/SLA）
 │   │   ├── requirements.py    # 需求管理API（36个接口）
 │   │   ├── risks.py           # 风险管理API
 │   │   ├── search.py          # 全局搜索API
@@ -763,17 +839,14 @@ topo_system/
 │   │   ├── work_logs.py       # 工作日志API
 │   │   └── system_config.json # 系统配置
 │   ├── models/                # 数据模型定义
-│   │   ├── __init__.py        # 模型导出
-│   │   ├── attendance.py      # 考勤模型
+│   │   ├── __init__.py        # 模型统一导出（延迟导入 enhanced_app 中的核心模型）
 │   │   ├── base.py            # 基础模型
-│   │   ├── bug.py             # Bug模型
 │   │   ├── enums.py           # 枚举定义
 │   │   ├── materials.py       # 物料模型
-│   │   ├── notification.py    # 通知模型
+│   │   ├── materials_erp.py   # ERP 扩展模型（18 张表）
 │   │   ├── permission_template.py # 权限模板模型
-│   │   ├── permissions.py     # 权限模型
-│   │   ├── project.py         # 项目模型
-│   │   └── user.py            # 用户模型
+│   │   └── permissions.py     # 权限模型
+│   │   # 注：User/Project/Bug/Attendance 等核心模型集中定义在 enhanced_app.py
 │   ├── services/              # 业务服务
 │   │   ├── approval_service.py        # 审批服务
 │   │   ├── contract_enhanced_service.py # 合同服务
@@ -820,12 +893,14 @@ topo_system/
 │   │   ├── stores/           # Pinia 状态管理（bug、user、userStatus）
 │   │   ├── utils/            # 工具函数（dateUtils、position）
 │   │   ├── styles/           # 全局样式（design-system、aesthetic-theme、mobile）
-│   │   └── views/            # 页面组件（60+ 页面）
+│   │   └── views/            # 页面组件（99 个页面，含 rd-kanban/ 与个人计划子视图）
 │   ├── dist/                 # 构建输出目录
 │   ├── package.json          # Node.js依赖
 │   └── vite.config.js        # Vite配置
 ├── mini-app/                 # 微信小程序（Taro）
 ├── chenxiao/                 # 官网（Next.js）
+├── topo-system-showcase/     # 交互式 HTML 展示文件（免部署体验）
+├── trae-demo-post/           # TRAE 大赛作品帖（HTML + 配图素材）
 ├── instance/                 # 数据库文件目录
 ├── logs/                     # 顶层日志目录
 ├── docs/                     # 项目文档（环境搭建/部署/接口/数据库/用户手册/演示培训）
@@ -833,6 +908,15 @@ topo_system/
 ```
 
 ## 更新日志
+
+### v1.8.0 (2026-12)
+- **研发看板**：新增项目级 9 列 Kanban（远期/近期需求、开发、完成、待测试、周报、客户问题、挂起问题、重要更新），支持卡片拖拽、评论反应、附件、业务对象关联、周报 Markdown 汇总与发布、客户问题严重度/SLA 扫描
+- **缺陷工作流重构**：统一状态流转入口与原因留痕，批量流转同步生成审计日志与站内通知
+- **时间口径统一**：数据库存储北京时间（naive），API 输出统一 UTC `Z` 字符串，消除 8 小时偏差；统一统计口径（解决率不含 `fixed`）
+- **ERP 物料增强**：完善采购→收货、销售→发货全链路及供应商、批次、库存预留、BOM、经营分析（18 张扩展表）
+- **部署能力**：支持后端单端口托管前端构建产物（`/api` 代理转发），新增 PyInstaller 打包分析配置
+- **前端优化**：修复移动端无效 CSS 嵌套选择器；echarts/zrender 独立分包；开发代理 keep-alive 崩溃修复与同源请求统一
+- 新增 2 个 API 模块（`rd_kanban.py`、`materials_erp.py`），API 模块总数达 36 个
 
 ### v1.7.0 (2026-08)
 - **活动记录全面升级**：修复 `create_audit_log()` 函数，使其真正写入数据库（Activity表 + AuditLog表）

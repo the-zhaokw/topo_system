@@ -135,16 +135,51 @@
       </el-dialog>
 
       <!-- 附件预览对话框 -->
-      <el-dialog v-model="showPreviewDialog" title="预览附件" width="800px" class="preview-dialog custom-dialog" @close="handlePreviewClose">
-        <div class="preview-content" v-loading="previewLoading">
-          <img v-if="isImageFile(previewFile)" :src="previewUrl" class="preview-image" />
-          <iframe v-else-if="isPdfFile(previewFile)" :src="previewUrl" class="preview-pdf" />
+      <el-dialog
+        v-model="showPreviewDialog"
+        :title="previewFile ? `预览附件 · ${previewFile.filename}` : '预览附件'"
+        width="900px"
+        class="preview-dialog custom-dialog"
+        @close="handlePreviewClose"
+      >
+        <div
+          class="preview-content"
+          :class="{ 'preview-content--block': previewKind === 'text' || previewKind === 'markdown' || previewKind === 'html' }"
+          v-loading="previewLoading"
+        >
+          <img v-if="previewKind === 'image' && previewUrl" :src="previewUrl" class="preview-image" />
+          <iframe
+            v-else-if="previewKind === 'pdf' && previewUrl"
+            :src="previewUrl"
+            class="preview-pdf"
+            title="PDF 预览"
+          />
+          <iframe
+            v-else-if="previewKind === 'html' && previewUrl"
+            :src="previewUrl"
+            sandbox="allow-scripts"
+            referrerpolicy="no-referrer"
+            class="preview-html"
+            title="HTML 预览"
+          />
+          <MarkdownEditor
+            v-else-if="previewKind === 'markdown'"
+            :model-value="previewText"
+            preview-only
+            class="preview-markdown"
+          />
+          <pre v-else-if="previewKind === 'text'" class="preview-text">{{ previewText }}</pre>
           <div v-else class="preview-unsupported">
             <el-icon size="64"><Document /></el-icon>
-            <p>该文件类型暂不支持预览</p>
+            <p>该文件类型暂不支持在线预览</p>
             <p class="preview-filename">{{ previewFile?.filename }}</p>
+            <p class="preview-hint">请下载附件后使用对应软件查看</p>
           </div>
         </div>
+        <template #footer>
+          <el-button @click="showPreviewDialog = false">关闭</el-button>
+          <el-button v-if="previewFile" type="primary" @click="downloadAttachment(previewFile)">下载附件</el-button>
+        </template>
       </el-dialog>
       
       <!-- Bug基本信息 -->
@@ -497,7 +532,6 @@
                     link
                     size="small"
                     @click="previewAttachment(attachment)"
-                    v-if="canPreview(attachment)"
                     class="action-link"
                   >
                     预览
@@ -537,17 +571,20 @@
             </template>
             
             <div class="comment-input">
-              <el-input
+              <RichTextEditor
                 v-model="newComment"
-                type="textarea"
-                :rows="3"
-                placeholder="请输入评论..."
-                maxlength="500"
-                show-word-limit
-                class="comment-textarea"
+                compact
+                :rows="4"
+                placeholder="请输入评论，可直接粘贴图片..."
               />
+              <div class="comment-editor-tip">支持 Ctrl+V 粘贴图片，点击图片可调整显示大小</div>
               <div class="comment-actions">
-                <el-button class="btn-gradient" @click="addComment" :disabled="!newComment.trim()">
+                <el-button
+                  class="btn-gradient"
+                  @click="addComment"
+                  :disabled="!canSubmitComment"
+                  :loading="commentSubmitting"
+                >
                   <el-icon><Promotion /></el-icon>
                   发表评论
                 </el-button>
@@ -566,10 +603,48 @@
                 <div class="comment-body">
                   <div class="comment-header">
                     <span class="comment-author">{{ comment.author_name }}</span>
-                    <span class="comment-time">{{ formatDate(comment.created_at) }}</span>
+                    <div class="comment-header-actions">
+                      <span class="comment-time">{{ formatDate(comment.created_at) }}</span>
+                      <el-button
+                        v-if="canEditComment(comment) && editingCommentId !== comment.id"
+                        type="primary"
+                        link
+                        size="small"
+                        @click="startEditComment(comment)"
+                      >
+                        <el-icon><Edit /></el-icon>
+                        编辑
+                      </el-button>
+                      <el-button
+                        v-if="canEditComment(comment) && editingCommentId !== comment.id"
+                        type="danger"
+                        link
+                        size="small"
+                        :loading="commentDeletingId === comment.id"
+                        @click="removeComment(comment)"
+                      >
+                        <el-icon><Delete /></el-icon>
+                        删除
+                      </el-button>
+                    </div>
                   </div>
-                  <div class="comment-content">
-                    {{ comment.content }}
+                  <div v-if="editingCommentId === comment.id" class="comment-edit-area">
+                    <RichTextEditor v-model="editingCommentHtml" compact :rows="4" placeholder="编辑评论..." />
+                    <div class="comment-edit-actions">
+                      <el-button size="small" @click="editingCommentId = null">取消</el-button>
+                      <el-button
+                        type="primary"
+                        size="small"
+                        :loading="editingCommentSaving"
+                        :disabled="!hasCommentContent(editingCommentHtml)"
+                        @click="saveComment(comment)"
+                      >
+                        保存
+                      </el-button>
+                    </div>
+                  </div>
+                  <div v-else class="comment-content">
+                    <RichTextContent :html="getCommentHtml(comment)" />
                   </div>
                 </div>
               </div>
@@ -593,7 +668,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { 
   ArrowLeft, Edit, Delete, InfoFilled, Document, Upload, Loading, 
   Clock, List, Refresh, CircleCheck, CircleClose, CollectionTag, 
-  Paperclip, ChatDotRound, Promotion, Timer 
+  Paperclip, ChatDotRound, Promotion, Timer
 } from '@element-plus/icons-vue'
 import { useBugStore } from '@/stores/bug'
 import { useUserStore } from '@/stores/user'
@@ -609,6 +684,8 @@ import {
 } from '@/constants/bugStatus'
 import { checkPermission } from '@/utils/position'
 import RichTextContent from '@/components/common/RichTextContent.vue'
+import RichTextEditor from '@/components/common/RichTextEditor.vue'
+import MarkdownEditor from '@/components/MarkdownEditor.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -660,14 +737,31 @@ const bug = ref({
 })
 const comments = ref([])
 const newComment = ref('')
+const commentSubmitting = ref(false)
+const editingCommentId = ref(null)
+const editingCommentHtml = ref('')
+const editingCommentSaving = ref(false)
+const commentDeletingId = ref(null)
 const activities = ref([])
 const uploadRef = ref(null)
 const uploadingFiles = ref([])
 const deletingAttachmentId = ref(null)
 const showPreviewDialog = ref(false)
 const previewUrl = ref('')
+const previewText = ref('')
 const previewFile = ref(null)
 const previewLoading = ref(false)
+
+// 根据附件类型决定预览方式：图片 / PDF / HTML / 纯文本 / 不支持
+const previewKind = computed(() => {
+  if (!previewFile.value) return 'unsupported'
+  if (isImageFile(previewFile.value)) return 'image'
+  if (isPdfFile(previewFile.value)) return 'pdf'
+  if (isHtmlFile(previewFile.value)) return 'html'
+  if (isMarkdownFile(previewFile.value)) return 'markdown'
+  if (isTextFile(previewFile.value)) return 'text'
+  return 'unsupported'
+})
 
 // 上传相关
 const uploadHeaders = computed(() => {
@@ -989,9 +1083,9 @@ const workflowSuggestions = computed(() => {
       suggestions.push({
         type: 'recommended',
         title: '验证修复',
-        description: `请验证 Bug 修复是否有效，如有效请关闭此 Bug。${bug.resolver_name ? `此 Bug 由 ${bug.resolver_name} 解决。` : ''}${bug.resolved_at ? `解决时间：${formatDate(bug.resolved_at)}。` : ''}${bug.resolution ? `解决方案：${bug.resolution.substring(0, 100)}${bug.resolution.length > 100 ? '...' : ''}` : ''}`,
+        description: `请验证 Bug 修复是否有效，验证通过后进入「已验证」，随后再关闭此 Bug。${bug.resolver_name ? `此 Bug 由 ${bug.resolver_name} 解决。` : ''}${bug.resolved_at ? `解决时间：${formatDate(bug.resolved_at)}。` : ''}${bug.resolution ? `解决方案：${bug.resolution.substring(0, 100)}${bug.resolution.length > 100 ? '...' : ''}` : ''}`,
         actions: [
-          { to: 'closed', label: '关闭', btnType: 'success' }
+          { to: 'verified', label: '验证通过', btnType: 'success' }
         ]
       })
     }
@@ -1102,25 +1196,124 @@ const fetchActivities = async () => {
   }
 }
 
+// 评论内容与工具函数
+const hasCommentContent = (html) => {
+  const value = html || ''
+  if (value.includes('<img')) return true
+  const text = new DOMParser().parseFromString(value, 'text/html').body.textContent
+    ?.replace(/\u00a0/g, ' ')
+    .trim()
+  return !!text
+}
+
+const canSubmitComment = computed(() => {
+  return !commentSubmitting.value && hasCommentContent(newComment.value)
+})
+
+const escapeCommentHtml = (value) => {
+  const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
+  return String(value ?? '').replace(/[&<>"']/g, char => entities[char])
+}
+
+const getCommentHtml = (comment) => {
+  if (!comment?.content) return ''
+  if (comment.content_format === 'html') return comment.content
+  return escapeCommentHtml(comment.content).replace(/\r?\n/g, '<br>')
+}
+
+const canEditComment = (comment) => {
+  const user = currentUser.value
+  if (!user) return false
+  if (Number(comment.created_by) === Number(user.id)) return true
+  return !!(user.is_super_admin || user.is_admin || user.role === 'admin')
+}
+
+const startEditComment = (comment) => {
+  editingCommentId.value = comment.id
+  editingCommentHtml.value = getCommentHtml(comment)
+}
+
+const saveComment = async (comment) => {
+  if (!hasCommentContent(editingCommentHtml.value)) return
+
+  editingCommentSaving.value = true
+  try {
+    const result = await bugStore.updateComment(bugId.value, comment.id, {
+      content: editingCommentHtml.value,
+      content_format: 'html'
+    })
+    if (result.success) {
+      ElMessage.success('评论更新成功')
+      editingCommentId.value = null
+      editingCommentHtml.value = ''
+      await fetchComments()
+    } else {
+      ElMessage.error(result.message || '更新评论失败')
+    }
+  } catch (error) {
+    console.error('更新评论失败:', error)
+    ElMessage.error(error.response?.data?.message || error.response?.data?.error || '更新评论失败')
+  } finally {
+    editingCommentSaving.value = false
+  }
+}
+
+// 删除评论（作者或管理员）
+const removeComment = async (comment) => {
+  try {
+    await ElMessageBox.confirm('确定删除这条评论吗？删除后不可恢复。', '删除评论', {
+      confirmButtonText: '删除',
+      cancelButtonText: '取消',
+      type: 'warning'
+    })
+  } catch (error) {
+    return
+  }
+
+  commentDeletingId.value = comment.id
+  try {
+    const result = await bugStore.deleteComment(bugId.value, comment.id)
+    if (result.success) {
+      ElMessage.success('评论已删除')
+      if (editingCommentId.value === comment.id) {
+        editingCommentId.value = null
+        editingCommentHtml.value = ''
+      }
+      await fetchComments()
+    } else {
+      ElMessage.error(result.message || '删除评论失败')
+    }
+  } catch (error) {
+    console.error('删除评论失败:', error)
+    ElMessage.error(error.response?.data?.message || error.response?.data?.error || '删除评论失败')
+  } finally {
+    commentDeletingId.value = null
+  }
+}
+
 // 添加评论
 const addComment = async () => {
-  if (!newComment.value.trim()) return
-  
+  if (!canSubmitComment.value) return
+
+  commentSubmitting.value = true
   try {
     const result = await bugStore.addComment(bugId.value, {
-      content: newComment.value.trim()
+      content: newComment.value,
+      content_format: 'html'
     })
-    
+
     if (result.success) {
       ElMessage.success('评论发表成功')
       newComment.value = ''
       await fetchComments()
     } else {
-      ElMessage.error(result.error || '发表评论失败')
+      ElMessage.error(result.error || result.message || '发表评论失败')
     }
   } catch (error) {
     console.error('发表评论失败:', error)
-    ElMessage.error(error.response?.data?.error || '发表评论失败')
+    ElMessage.error(error.response?.data?.error || error.response?.data?.message || '发表评论失败')
+  } finally {
+    commentSubmitting.value = false
   }
 }
 
@@ -1204,38 +1397,114 @@ const downloadAttachment = async (attachment) => {
   }
 }
 
+// 附件预览：优先按扩展名判断，避免上传时 MIME 类型缺失或错误
+const getFileExtension = (attachment) => {
+  const filename = attachment?.filename || ''
+  return filename.includes('.') ? filename.split('.').pop().toLowerCase() : ''
+}
+
+const resolveMimeType = (attachment) => {
+  const ext = getFileExtension(attachment)
+  const mimeMap = {
+    pdf: 'application/pdf',
+    html: 'text/html; charset=utf-8',
+    htm: 'text/html; charset=utf-8',
+    txt: 'text/plain; charset=utf-8',
+    log: 'text/plain; charset=utf-8',
+    md: 'text/markdown; charset=utf-8',
+    json: 'application/json; charset=utf-8',
+    xml: 'application/xml; charset=utf-8',
+    csv: 'text/csv; charset=utf-8',
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    gif: 'image/gif',
+    webp: 'image/webp',
+    bmp: 'image/bmp',
+    svg: 'image/svg+xml'
+  }
+  return mimeMap[ext] || attachment?.mime_type || 'application/octet-stream'
+}
+
 // 判断文件是否为图片
 const isImageFile = (attachment) => {
   if (!attachment) return false
-  const mimeType = attachment.mime_type || ''
-  const filename = attachment.filename || ''
-  return mimeType.startsWith('image/') ||
-         /\.(jpg|jpeg|png|gif|webp|bmp|svg)$/i.test(filename)
+  const ext = getFileExtension(attachment)
+  return ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg'].includes(ext) ||
+         (attachment.mime_type || '').startsWith('image/')
 }
 
-// 判断文件是否为PDF
+// 判断文件是否为 PDF
 const isPdfFile = (attachment) => {
   if (!attachment) return false
-  const mimeType = attachment.mime_type || ''
-  const filename = attachment.filename || ''
-  return mimeType === 'application/pdf' || /\.pdf$/i.test(filename)
+  return getFileExtension(attachment) === 'pdf' || attachment.mime_type === 'application/pdf'
 }
 
-// 判断附件是否可预览
-const canPreview = (attachment) => {
-  return isImageFile(attachment) || isPdfFile(attachment)
+// 判断文件是否为 HTML（在沙箱 iframe 中渲染，避免脚本访问主应用）
+const isHtmlFile = (attachment) => {
+  if (!attachment) return false
+  return ['html', 'htm', 'shtml'].includes(getFileExtension(attachment)) ||
+         (attachment.mime_type || '').includes('html')
+}
+
+// 常见可直接展示源码的文本类附件
+const TEXT_EXTENSIONS = new Set([
+  'txt', 'log', 'md', 'markdown', 'json', 'xml', 'csv', 'yaml', 'yml',
+  'ini', 'conf', 'properties', 'js', 'jsx', 'ts', 'tsx', 'vue', 'css',
+  'scss', 'less', 'sql', 'sh', 'py', 'java', 'c', 'cpp', 'h', 'go'
+])
+
+const isMarkdownFile = (attachment) => {
+  if (!attachment) return false
+  return ['md', 'markdown'].includes(getFileExtension(attachment)) ||
+         (attachment.mime_type || '').includes('markdown')
+}
+
+const isTextFile = (attachment) => {
+  if (!attachment) return false
+  const mimeType = attachment.mime_type || ''
+  return TEXT_EXTENSIONS.has(getFileExtension(attachment)) ||
+         mimeType.startsWith('text/') ||
+         mimeType === 'application/json' ||
+         mimeType === 'application/xml'
+}
+
+// 优先按 UTF-8 解码；Windows 导出的 GBK 文本回退解码，避免中文乱码
+const decodeBlobText = async (blob) => {
+  const buffer = await blob.arrayBuffer()
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(buffer)
+  } catch {
+    try {
+      return new TextDecoder('gbk').decode(buffer)
+    } catch {
+      return new TextDecoder('utf-8').decode(buffer)
+    }
+  }
 }
 
 // 预览附件
 const previewAttachment = async (attachment) => {
   previewFile.value = attachment
   previewUrl.value = ''
+  previewText.value = ''
   showPreviewDialog.value = true
-  previewLoading.value = true
 
+  // 不支持的类型无需请求文件内容，直接展示提示
+  if (previewKind.value === 'unsupported') {
+    return
+  }
+
+  previewLoading.value = true
   try {
     const response = await apiService.bugs.getAttachmentUrl(bugId.value, attachment.id)
-    previewUrl.value = window.URL.createObjectURL(new Blob([response.data], { type: attachment.mime_type || 'application/octet-stream' }))
+    const blob = response.data
+    if (previewKind.value === 'text' || previewKind.value === 'markdown') {
+      previewText.value = await decodeBlobText(blob)
+    } else {
+      // 使用扩展名修正 MIME，避免上传时 mime_type 为 application/octet-stream 导致 PDF/HTML 被下载
+      previewUrl.value = window.URL.createObjectURL(new Blob([blob], { type: resolveMimeType(attachment) }))
+    }
   } catch (error) {
     console.error('预览附件失败:', error)
     ElMessage.error('预览附件失败')
@@ -1251,6 +1520,7 @@ const handlePreviewClose = () => {
     window.URL.revokeObjectURL(previewUrl.value)
     previewUrl.value = ''
   }
+  previewText.value = ''
   previewFile.value = null
 }
 
@@ -1654,6 +1924,9 @@ onMounted(async () => {
 // 相关Bug跳转时路由ID变化但组件实例被复用，需手动重新加载数据
 watch(bugId, (newId, oldId) => {
   if (newId && newId !== oldId) {
+    newComment.value = ''
+    editingCommentId.value = null
+    editingCommentHtml.value = ''
     fetchBugDetail()
     fetchActivities()
     nextTick(() => window.scrollTo({ top: 0, behavior: 'smooth' }))
@@ -2583,17 +2856,10 @@ watch(bugId, (newId, oldId) => {
   margin-bottom: 20px;
 }
 
-.comment-textarea :deep(.el-textarea__inner) {
-  border-radius: 12px;
-  background: rgba(248, 250, 252, 0.8);
-  border: 1px solid rgba(226, 232, 240, 0.6);
-  transition: all 0.3s;
-}
-
-.comment-textarea :deep(.el-textarea__inner:focus) {
-  background: rgba(255, 255, 255, 0.95);
-  border-color: #c7d2fe;
-  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.1);
+.comment-editor-tip {
+  margin-top: 6px;
+  color: #94a3b8;
+  font-size: 12px;
 }
 
 .comment-actions {
@@ -2666,6 +2932,23 @@ watch(bugId, (newId, oldId) => {
   font-size: 12px;
 }
 
+.comment-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.comment-edit-area {
+  margin-top: 4px;
+}
+
+.comment-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
 .comment-content {
   color: #475569;
   line-height: 1.6;
@@ -2712,6 +2995,43 @@ watch(bugId, (newId, oldId) => {
   border-radius: 8px;
 }
 
+.preview-content--block {
+  display: block;
+  padding: 16px;
+}
+
+.preview-html {
+  width: 100%;
+  height: 70vh;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.preview-text {
+  width: 100%;
+  max-height: 70vh;
+  overflow: auto;
+  margin: 0;
+  padding: 16px 20px;
+  background: #ffffff;
+  color: #000000;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  font-family: 'JetBrains Mono', Consolas, Monaco, monospace;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.preview-markdown :deep(.md-preview) {
+  max-height: 70vh !important;
+  overflow-y: auto !important;
+  background: #ffffff;
+  color: #000000;
+}
+
 .preview-unsupported {
   display: flex;
   flex-direction: column;
@@ -2727,6 +3047,13 @@ watch(bugId, (newId, oldId) => {
   word-break: break-all;
   text-align: center;
   max-width: 100%;
+}
+
+.preview-hint {
+  margin: 0;
+  font-size: 13px;
+  color: #94a3b8;
+  text-align: center;
 }
 
 /* 自定义对话框 */
@@ -2978,8 +3305,17 @@ watch(bugId, (newId, oldId) => {
     max-height: 50vh;
   }
 
-  .preview-pdf {
+  .preview-pdf,
+  .preview-html {
     height: 50vh;
+  }
+
+  .preview-text {
+    max-height: 50vh;
+  }
+
+  .preview-markdown :deep(.md-preview) {
+    max-height: 50vh !important;
   }
 
   .el-descriptions {

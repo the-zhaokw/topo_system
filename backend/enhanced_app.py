@@ -1489,6 +1489,7 @@ class Comment(db.Model):
 
     id = Column(Integer, primary_key=True)
     content = Column(Text, nullable=False)  # 评论内容
+    content_format = Column(String(10), default='text', server_default='text', nullable=False)  # text/html
     created_by = Column(Integer, ForeignKey('users.id'), nullable=False)  # 创建人ID
     created_at = Column(DateTime, default=naive_now)  # 创建时间
     updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)  # 更新时间
@@ -1504,6 +1505,7 @@ class Comment(db.Model):
         return {
             'id': self.id,
             'content': self.content,
+            'content_format': self.content_format or 'text',
             'created_by': self.created_by,
             'created_at': to_utc_iso(self.created_at) if self.created_at else None,
             'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None,
@@ -4414,6 +4416,19 @@ def migrate_database():
                         except Exception as e:
                             db.session.rollback()
                             logger.warning(f"添加列 {table_name}.{col_name} 失败（可能已存在）: {str(e)}")
+
+        # 评论富文本格式：兼容存量纯文本评论
+        if inspector.has_table('comments'):
+            existing_columns = [col['name'] for col in inspector.get_columns('comments')]
+            if 'content_format' not in existing_columns:
+                try:
+                    db.session.execute(db.text("ALTER TABLE comments ADD COLUMN content_format VARCHAR(10) DEFAULT 'text'"))
+                    db.session.execute(db.text("UPDATE comments SET content_format = 'text' WHERE content_format IS NULL"))
+                    db.session.commit()
+                    logger.info("数据库迁移成功：已添加 comments.content_format 列")
+                except Exception as e:
+                    db.session.rollback()
+                    logger.warning(f"添加 comments.content_format 失败: {e}")
 
         # WIKI 页面中文显示名列
         if inspector.has_table('wiki_pages'):

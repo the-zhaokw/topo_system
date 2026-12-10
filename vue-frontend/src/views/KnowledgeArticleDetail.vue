@@ -271,7 +271,14 @@
           class="preview-frame"
           frameborder="0"
         />
-        <!-- 文本 / 代码预览：深色主题等宽字体 + 语法高亮 -->
+        <!-- Markdown 附件：渲染为排版后的效果 -->
+        <MarkdownEditor
+          v-else-if="previewFileType === 'markdown'"
+          :model-value="previewTextContent"
+          preview-only
+          class="preview-markdown"
+        />
+        <!-- 文本 / 代码预览：白底黑字等宽字体 -->
         <pre
           v-else-if="previewFileType === 'text'"
           class="preview-text"
@@ -497,8 +504,9 @@ const getFileType = (filename) => {
   const imageExts = ['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp', 'svg', 'ico']
   if (imageExts.includes(ext)) return 'image'
   if (ext === 'pdf') return 'pdf'
+  if (['md', 'markdown'].includes(ext)) return 'markdown'
   // 文本类（浏览器原生可读）
-  const textExts = ['txt', 'md', 'markdown', 'csv', 'json', 'xml', 'yaml', 'yml',
+  const textExts = ['txt', 'csv', 'json', 'xml', 'yaml', 'yml',
                     'ini', 'conf', 'cfg', 'log', 'lua', 'py', 'js', 'ts',
                     'html', 'htm', 'css', 'sql', 'sh', 'bat', 'ps1', 'java',
                     'c', 'cpp', 'h', 'go', 'rs', 'rb', 'php', 'r', 'toml',
@@ -518,7 +526,7 @@ const getFileType = (filename) => {
 // 是否支持浏览器内联预览（图片/PDF/文本/视频/音频）
 const canInlinePreview = (filename) => {
   const type = getFileType(filename)
-  return ['image', 'pdf', 'text', 'video', 'audio'].includes(type)
+  return ['image', 'pdf', 'markdown', 'text', 'video', 'audio'].includes(type)
 }
 
 // 获取扩展名标签（大写）
@@ -562,8 +570,8 @@ const previewAttachment = async (att) => {
     })
     if (!response.ok) throw new Error('加载预览失败')
 
-    // 文本类：直接取 text()，避免大文件被当作二进制
-    if (previewFileType.value === 'text') {
+    // 文本 / Markdown：直接取 text()，避免大文件被当作二进制
+    if (previewFileType.value === 'text' || previewFileType.value === 'markdown') {
       previewTextContent.value = await response.text()
       return
     }
@@ -1321,14 +1329,15 @@ onMounted(() => {
   border: none;
 }
 
-/* 文本 / 代码预览：深色主题 + 等宽字体 + 横向滚动 */
+/* 文本 / 代码预览：白底黑字 + 等宽字体 + 横向滚动 */
 .preview-text {
   width: 100%;
   height: 70vh;
   margin: 0;
   padding: 20px 24px;
-  background: #0f172a;                    /* slate-900 深色 */
-  color: #e2e8f0;
+  background: #ffffff;
+  color: #000000;
+  border: 1px solid #e2e8f0;
   font-family: 'Cascadia Code', 'Fira Code', 'Consolas', 'Monaco', monospace;
   font-size: 13px;
   line-height: 1.65;
@@ -1345,6 +1354,13 @@ onMounted(() => {
   font-size: inherit;
   color: inherit;
   white-space: inherit;
+}
+
+.preview-markdown :deep(.md-preview) {
+  max-height: 70vh !important;
+  overflow-y: auto !important;
+  background: #ffffff;
+  color: #000000;
 }
 
 /* 视频预览：宽高自适应，居中显示 */

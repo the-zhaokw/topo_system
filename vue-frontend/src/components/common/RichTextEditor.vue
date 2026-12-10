@@ -1,5 +1,5 @@
 <template>
-  <div class="rich-text-editor">
+  <div class="rich-text-editor" :class="{ 'is-compact': compact }">
     <div class="advanced-editor">
       <div class="editor-toolbar">
         <div class="toolbar-row">
@@ -17,30 +17,31 @@
             </el-tooltip>
             <el-divider direction="vertical" />
             
-            <!-- 字体 -->
-            <el-select v-model="fontFamily" size="small" style="width: 140px" @change="changeFontFamily" placeholder="字体">
-              <el-option label="宋体" value="SimSun" />
-              <el-option label="微软雅黑" value="Microsoft YaHei" />
-              <el-option label="黑体" value="SimHei" />
-              <el-option label="楷体" value="KaiTi" />
-              <el-option label="仿宋" value="FangSong" />
-              <el-option label="Arial" value="Arial" />
-              <el-option label="Times New Roman" value="Times New Roman" />
-              <el-option label="Courier New" value="Courier New" />
-            </el-select>
-            
-            <!-- 字号 -->
-            <el-select v-model="fontSize" size="small" style="width: 80px" @change="changeFontSize" placeholder="字号">
-              <el-option label="10" value="1" />
-              <el-option label="12" value="2" />
-              <el-option label="14" value="3" />
-              <el-option label="16" value="4" />
-              <el-option label="18" value="5" />
-              <el-option label="22" value="6" />
-              <el-option label="28" value="7" />
-            </el-select>
-            
-            <el-divider direction="vertical" />
+            <!-- 字体与字号：紧凑模式隐藏 -->
+            <div v-if="!compact" class="toolbar-group">
+              <el-select v-model="fontFamily" size="small" style="width: 140px" @change="changeFontFamily" placeholder="字体">
+                <el-option label="宋体" value="SimSun" />
+                <el-option label="微软雅黑" value="Microsoft YaHei" />
+                <el-option label="黑体" value="SimHei" />
+                <el-option label="楷体" value="KaiTi" />
+                <el-option label="仿宋" value="FangSong" />
+                <el-option label="Arial" value="Arial" />
+                <el-option label="Times New Roman" value="Times New Roman" />
+                <el-option label="Courier New" value="Courier New" />
+              </el-select>
+
+              <el-select v-model="fontSize" size="small" style="width: 80px" @change="changeFontSize" placeholder="字号">
+                <el-option label="10" value="1" />
+                <el-option label="12" value="2" />
+                <el-option label="14" value="3" />
+                <el-option label="16" value="4" />
+                <el-option label="18" value="5" />
+                <el-option label="22" value="6" />
+                <el-option label="28" value="7" />
+              </el-select>
+
+              <el-divider direction="vertical" />
+            </div>
             
             <!-- 加粗/斜体/下划线 -->
             <el-tooltip content="加粗" placement="bottom">
@@ -112,38 +113,39 @@
             
             <el-divider direction="vertical" />
             
-            <!-- 对齐方式 -->
-            <el-tooltip content="左对齐" placement="bottom">
-              <el-button size="small" @click="execCommand('justifyLeft')">
-                <el-icon><DArrowLeft /></el-icon>
-              </el-button>
-            </el-tooltip>
-            <el-tooltip content="居中" placement="bottom">
-              <el-button size="small" @click="execCommand('justifyCenter')">
-                <el-icon><DArrowLeft style="transform: rotate(180deg);" /></el-icon>
-              </el-button>
-            </el-tooltip>
-            <el-tooltip content="右对齐" placement="bottom">
-              <el-button size="small" @click="execCommand('justifyRight')">
-                <el-icon><DArrowLeft style="transform: rotate(90deg);" /></el-icon>
-              </el-button>
-            </el-tooltip>
-            
-            <el-divider direction="vertical" />
-            
-            <!-- 列表 -->
-            <el-tooltip content="无序列表" placement="bottom">
-              <el-button size="small" @click="execCommand('insertUnorderedList')">
-                <el-icon><Menu /></el-icon>
-              </el-button>
-            </el-tooltip>
-            <el-tooltip content="有序列表" placement="bottom">
-              <el-button size="small" @click="execCommand('insertOrderedList')">
-                <el-icon><Rank /></el-icon>
-              </el-button>
-            </el-tooltip>
-            
-            <el-divider direction="vertical" />
+            <!-- 对齐与列表：紧凑模式隐藏 -->
+            <div v-if="!compact" class="toolbar-group">
+              <el-tooltip content="左对齐" placement="bottom">
+                <el-button size="small" @click="execCommand('justifyLeft')">
+                  <el-icon><DArrowLeft /></el-icon>
+                </el-button>
+              </el-tooltip>
+              <el-tooltip content="居中" placement="bottom">
+                <el-button size="small" @click="execCommand('justifyCenter')">
+                  <el-icon><DArrowLeft style="transform: rotate(180deg);" /></el-icon>
+                </el-button>
+              </el-tooltip>
+              <el-tooltip content="右对齐" placement="bottom">
+                <el-button size="small" @click="execCommand('justifyRight')">
+                  <el-icon><DArrowLeft style="transform: rotate(90deg);" /></el-icon>
+                </el-button>
+              </el-tooltip>
+
+              <el-divider direction="vertical" />
+
+              <el-tooltip content="无序列表" placement="bottom">
+                <el-button size="small" @click="execCommand('insertUnorderedList')">
+                  <el-icon><Menu /></el-icon>
+                </el-button>
+              </el-tooltip>
+              <el-tooltip content="有序列表" placement="bottom">
+                <el-button size="small" @click="execCommand('insertOrderedList')">
+                  <el-icon><Rank /></el-icon>
+                </el-button>
+              </el-tooltip>
+
+              <el-divider direction="vertical" />
+            </div>
             
             <!-- 链接和图片 -->
             <el-tooltip content="插入链接" placement="bottom">
@@ -190,6 +192,7 @@
         @input="handleAdvancedInput"
         @blur="handleBlur"
         @keydown="handleKeydown"
+        @paste="handlePaste"
         @click="updateStates"
         @keyup="updateStates"
         @mouseup="handleMouseUp"
@@ -285,6 +288,10 @@ const props = defineProps({
   rows: {
     type: Number,
     default: 6
+  },
+  compact: {
+    type: Boolean,
+    default: false
   }
 })
 
@@ -521,6 +528,33 @@ const handleKeydown = (e) => {
   }
 }
 
+const handlePaste = (event) => {
+  const items = Array.from(event.clipboardData?.items || [])
+  const files = items
+    .filter(item => item.kind === 'file' && item.type.startsWith('image/'))
+    .map(item => item.getAsFile())
+    .filter(Boolean)
+  if (!files.length) return
+
+  event.preventDefault()
+  const selection = window.getSelection()
+  const savedRange = selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null
+
+  files.forEach((file) => {
+    const reader = new FileReader()
+    reader.onload = (e) => {
+      const currentSelection = window.getSelection()
+      if (savedRange && currentSelection) {
+        currentSelection.removeAllRanges()
+        currentSelection.addRange(savedRange)
+      }
+      const imgHtml = `<img src="${e.target.result}" style="max-width: 100%; height: auto;" />`
+      execCommand('insertHTML', imgHtml)
+    }
+    reader.readAsDataURL(file)
+  })
+}
+
 const handleMouseUp = (e) => {
   if (suppressClick.value) return
   if (e.target.tagName === 'IMG') {
@@ -552,6 +586,31 @@ onMounted(() => {
 <style scoped>
 .rich-text-editor {
   width: 100%;
+}
+
+.rich-text-editor.is-compact .editor-toolbar {
+  padding: 6px;
+}
+
+.rich-text-editor.is-compact .toolbar-row {
+  gap: 4px;
+}
+
+.rich-text-editor.is-compact .editor-content {
+  min-height: 96px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 10px;
+}
+
+.rich-text-editor.is-compact :deep(.el-button) {
+  padding: 4px 6px;
+}
+
+.toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .advanced-editor {

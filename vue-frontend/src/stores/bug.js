@@ -85,7 +85,25 @@ export const useBugStore = defineStore('bug', {
         const response = await apiService.bugs.addComment(bugId, commentData)
         return { success: true, data: response }
       } catch (error) {
-        return { success: false, message: error.response?.data?.error || '添加评论失败' }
+        return { success: false, message: error.response?.data?.error || error.response?.data?.message || '添加评论失败' }
+      }
+    },
+
+    async updateComment(bugId, commentId, commentData) {
+      try {
+        const response = await apiService.bugs.updateComment(bugId, commentId, commentData)
+        return { success: true, data: response }
+      } catch (error) {
+        return { success: false, message: error.response?.data?.error || error.response?.data?.message || '更新评论失败' }
+      }
+    },
+
+    async deleteComment(bugId, commentId) {
+      try {
+        const response = await apiService.bugs.deleteComment(bugId, commentId)
+        return { success: true, data: response }
+      } catch (error) {
+        return { success: false, message: error.response?.data?.error || error.response?.data?.message || '删除评论失败' }
       }
     },
 

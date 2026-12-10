@@ -82,14 +82,13 @@ const FALLBACK_TRANSITIONS = {
     { to: 'resolved', label: '标记解决', type: 'success', required_fields: ['resolution'] },
     { to: 'reopened', label: '验证失败', type: 'warning', required_fields: ['reopen_reason'] }
   ],
+  // 已解决的下一步固定为验证通过，不再直接关闭或重开
   resolved: [
-    { to: 'verified', label: '验证通过', type: 'success', required_fields: ['verification_notes'] },
-    { to: 'closed', label: '关闭', type: 'success' },
-    { to: 'reopened', label: '重新打开', type: 'warning', required_fields: ['reopen_reason'] }
+    { to: 'verified', label: '验证通过', type: 'success', required_fields: ['verification_notes'] }
   ],
+  // 已验证代表验证已通过，只保留关闭；返工应在 fixed/resolved 阶段处理
   verified: [
-    { to: 'closed', label: '关闭', type: 'success' },
-    { to: 'reopened', label: '重新打开', type: 'warning', required_fields: ['reopen_reason'] }
+    { to: 'closed', label: '关闭', type: 'success' }
   ],
   closed: [
     { to: 'reopened', label: '重新打开', type: 'warning', required_fields: ['reopen_reason'] }
