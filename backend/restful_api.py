@@ -259,6 +259,17 @@ def get_project_logs_bp():
     from api.project_logs import project_logs_bp
     return project_logs_bp
 
+def get_wiki_bp():
+    try:
+        from api.wiki import wiki_bp
+        return wiki_bp
+    except Exception as e:
+        print(f"Skipped wiki_bp: {e}")
+        from flask import Blueprint
+        placeholder_bp = Blueprint('wiki_placeholder', __name__)
+        return placeholder_bp
+
+
 def get_knowledge_bp():
     try:
         from api.knowledge import knowledge_bp

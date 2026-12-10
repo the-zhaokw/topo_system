@@ -135,10 +135,20 @@
           <span>活动记录</span>
         </el-menu-item>
 
-        <el-menu-item v-if="currentUser && hasModule('module:knowledge')" index="/knowledge" @click="closeMenu">
-          <el-icon><Reading /></el-icon>
-          <span>知识库</span>
-        </el-menu-item>
+        <el-sub-menu v-if="currentUser && hasModule('module:knowledge')" index="knowledge-group">
+          <template #title>
+            <el-icon><Reading /></el-icon>
+            <span>知识库</span>
+          </template>
+          <el-menu-item index="/knowledge" @click="closeMenu">
+            <el-icon><Document /></el-icon>
+            <span>知识文档</span>
+          </el-menu-item>
+          <el-menu-item index="/wiki" @click="closeMenu">
+            <el-icon><Connection /></el-icon>
+            <span>WIKI</span>
+          </el-menu-item>
+        </el-sub-menu>
 
         <el-menu-item v-if="currentUser && hasModule('module:monitoring')" index="/monitoring" @click="closeMenu">
           <el-icon><Monitor /></el-icon>
@@ -183,7 +193,7 @@
 <script setup>
 import { computed } from 'vue'
 import { useUserStore } from '@/stores/user'
-import { House, Folder, Ticket, Calendar, Bell, User, Warning, Close, Box, Document, Clock, Reading, Monitor, UserFilled, Setting } from '@element-plus/icons-vue'
+import { House, Folder, Ticket, Calendar, Bell, User, Warning, Close, Box, Document, Clock, Reading, Monitor, UserFilled, Setting, Connection } from '@element-plus/icons-vue'
 
 const userStore = useUserStore()
 

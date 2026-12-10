@@ -768,6 +768,19 @@ const routes = [
     component: () => import('@/views/KnowledgeShare.vue'),
     meta: { title: '知识分享', public: true }
   },
+  // WIKI 知识文档（从企业 WIKI 完整复制的静态内容）
+  {
+    path: '/wiki',
+    name: 'Wiki',
+    component: () => import('@/views/Wiki.vue'),
+    meta: { requiresAuth: true }
+  },
+  {
+    path: '/wiki/:slug',
+    name: 'WikiPage',
+    component: () => import('@/views/Wiki.vue'),
+    meta: { requiresAuth: true }
+  },
   // 系统监控模块
   {
     path: '/monitoring',
@@ -852,6 +865,7 @@ const routeModuleMap = {
   '/monitoring': 'module:monitoring',
   '/activities': 'module:activity',
   '/knowledge': 'module:knowledge',
+  '/wiki': 'module:knowledge',
   '/my-todos': 'module:todo',
   '/personal-plan': 'module:plan',
   '/my-department': 'module:department'

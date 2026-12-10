@@ -267,10 +267,20 @@
           <span>活动记录</span>
         </el-menu-item>
 
-        <el-menu-item v-if="currentUser && hasModule('module:knowledge')" index="/knowledge">
-          <el-icon><Reading /></el-icon>
-          <span>知识库</span>
-        </el-menu-item>
+        <el-sub-menu v-if="currentUser && hasModule('module:knowledge')" index="knowledge-group">
+          <template #title>
+            <el-icon><Reading /></el-icon>
+            <span>知识库</span>
+          </template>
+          <el-menu-item index="/knowledge">
+            <el-icon><Document /></el-icon>
+            <span>知识文档</span>
+          </el-menu-item>
+          <el-menu-item index="/wiki">
+            <el-icon><Connection /></el-icon>
+            <span>WIKI</span>
+          </el-menu-item>
+        </el-sub-menu>
 
         <el-menu-item v-if="currentUser && hasModule('module:monitoring')" index="/monitoring">
           <el-icon><Monitor /></el-icon>
@@ -534,12 +544,18 @@ const currentRouteName = computed(() => {
     '/work-logs': '工作日志',
     '/settings': '系统设置',
     '/knowledge': '知识库',
+    '/wiki': 'WIKI 知识文档',
     '/monitoring': '系统监控'
   }
   
   // 尝试精确匹配
   if (routeMap[route.path]) {
     return routeMap[route.path]
+  }
+
+  // WIKI 页面路由：/wiki/:title
+  if (route.path.startsWith('/wiki/')) {
+    return 'WIKI 知识文档'
   }
   
   // 尝试参数化匹配（完整匹配，避免 /projects/:id 误匹配 /projects/rd-management）

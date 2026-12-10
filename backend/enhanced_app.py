@@ -3842,7 +3842,7 @@ def register_api_blueprints():
         get_test_management_bp, get_audit_bp, get_search_bp, get_performance_bp,
         get_health_bp, get_docs_bp, get_export_bp, get_todos_bp, get_project_logs_bp,
         get_knowledge_bp, get_data_import_export_bp, get_monitoring_bp, get_risks_bp,
-        get_personal_plan_bp, get_rd_kanban_bp
+        get_personal_plan_bp, get_rd_kanban_bp, get_wiki_bp
     )
     
     # 注册所有子蓝图到 api_bp，跳过有循环导入问题的蓝图
@@ -3876,6 +3876,7 @@ def register_api_blueprints():
         (get_todos_bp, None),
         (get_project_logs_bp, None),
         (get_knowledge_bp, None),
+        (get_wiki_bp, None),
         (get_data_import_export_bp, None),
         (get_monitoring_bp, None),
         (get_risks_bp, None),
@@ -4414,6 +4415,18 @@ def migrate_database():
                             db.session.rollback()
                             logger.warning(f"添加列 {table_name}.{col_name} 失败（可能已存在）: {str(e)}")
 
+        # WIKI 页面中文显示名列
+        if inspector.has_table('wiki_pages'):
+            existing_columns = [col['name'] for col in inspector.get_columns('wiki_pages')]
+            if 'display_name' not in existing_columns:
+                try:
+                    db.session.execute(db.text("ALTER TABLE wiki_pages ADD COLUMN display_name VARCHAR(255)"))
+                    db.session.commit()
+                    logger.info("数据库迁移成功：已添加 display_name 到 wiki_pages 表")
+                except Exception as e:
+                    db.session.rollback()
+                    logger.warning(f"添加 wiki_pages.display_name 失败: {e}")
+
         # 迁移部门和职位数据到新表
         if inspector.has_table('users') and inspector.has_table('departments'):
             try:
@@ -4819,6 +4832,54 @@ class KnowledgeComment(db.Model):
 
 
 # ==================== 知识库增强模型结束 ====================
+
+
+# ==================== WIKI 模块（本地可编辑） ====================
+
+class WikiPage(db.Model):
+    """WIKI 页面模型 —— 本地可编辑的灵活 Wiki。
+
+    每个页面即一条记录，支持新建 / 编辑 / 删除；content 保存可编辑的 HTML。
+    department 为原站导入时的部门归属（硬件/软件/逻辑/供应链/测试），
+    slug 用作稳定标识（原站标题的 URL 编码），便于内链解析。
+    """
+    __tablename__ = 'wiki_pages'
+    __table_args__ = {'extend_existing': True}
+
+    id = Column(Integer, primary_key=True)
+    title = Column(String(255), nullable=False, index=True)
+    display_name = Column(String(255))  # 中文显示名（原站链接文字），无则回退 title
+    slug = Column(String(255), unique=True, index=True)
+    content = Column(Text, default='')
+    department = Column(String(100), default='')
+    view_count = Column(Integer, default=0)
+    is_home = Column(Integer, default=0)
+    created_by = Column(Integer, ForeignKey('users.id'))
+    updated_by = Column(Integer, ForeignKey('users.id'))
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
+
+    creator = relationship('User', foreign_keys=[created_by], backref='wiki_pages_created')
+    updater = relationship('User', foreign_keys=[updated_by], backref='wiki_pages_updated')
+
+    def to_dict(self, include_content=False):
+        result = {
+            'id': self.id,
+            'title': self.title,
+            'display_name': self.display_name or self.title,
+            'slug': self.slug,
+            'department': self.department or '',
+            'view_count': self.view_count or 0,
+            'is_home': bool(self.is_home),
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None,
+        }
+        if include_content:
+            result['content'] = self.content or ''
+        return result
+
+
+# ==================== WIKI 模块结束 ====================
 
 if __name__ == '__main__':
     start_app()
