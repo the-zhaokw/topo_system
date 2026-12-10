@@ -186,7 +186,7 @@
         <el-form-item label="正文">
           <div class="wiki-editor-actions">
             <el-button size="small" :icon="Link" @click="openInternalLink">插入 WIKI 内链</el-button>
-            <span class="wiki-editor-tip">选中正文文字后点此，可链接到系统内其他 WIKI 页面</span>
+            <span class="wiki-editor-tip">输入页面名或选中文字，自动识别目标页面并插入链接</span>
           </div>
           <RichTextEditor ref="editorRef" v-model="editForm.content" placeholder="在此编辑文档内容..." :rows="14" />
         </el-form-item>
@@ -197,35 +197,28 @@
       </template>
     </el-dialog>
 
-    <!-- 插入 WIKI 内链对话框 -->
+    <!-- 插入 WIKI 内链对话框（自动识别，无需手动选择） -->
     <el-dialog v-model="linkDialogVisible" title="插入 WIKI 内链" width="480px" append-to-body>
       <el-form label-width="72px">
         <el-form-item label="显示文字">
-          <el-input v-model="linkForm.text" placeholder="链接上显示的文字（可留空，用页面名）" />
+          <el-input v-model="linkForm.text" placeholder="输入页面名或选中文字" />
         </el-form-item>
         <el-form-item label="目标页面">
-          <el-select
-            v-model="linkForm.slug"
-            filterable
-            clearable
-            placeholder="搜索并选择 WIKI 页面"
-            style="width: 100%"
-          >
-            <el-option
-              v-for="p in pages"
-              :key="p.slug"
-              :label="p.display || p.title"
-              :value="p.slug"
-            >
-              <span>{{ p.display || p.title }}</span>
-              <span v-if="(p.display || p.title) !== p.title" class="wiki-link-option-en">{{ p.title }}</span>
-            </el-option>
-          </el-select>
+          <div v-if="autoMatchedPage" class="wiki-auto-match-result">
+            <el-icon><Link /></el-icon>
+            <span class="wiki-auto-match-name">{{ autoMatchedPage.display || autoMatchedPage.title }}</span>
+            <span v-if="(autoMatchedPage.display || autoMatchedPage.title) !== autoMatchedPage.title" class="wiki-auto-match-en">{{ autoMatchedPage.title }}</span>
+            <el-tag size="small" type="success" effect="light">已自动识别</el-tag>
+          </div>
+          <div v-else class="wiki-auto-match-empty">
+            <el-icon><InfoFilled /></el-icon>
+            <span>{{ linkForm.text ? '未找到匹配的 WIKI 页面，请修改文字后重试' : '输入文字后将自动识别目标页面' }}</span>
+          </div>
         </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="linkDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="insertInternalLink">插入链接</el-button>
+        <el-button type="primary" :disabled="!autoMatchedPage" @click="insertInternalLink">插入链接</el-button>
       </template>
     </el-dialog>
   </div>
@@ -262,7 +255,7 @@ const saveLoading = ref(false)
 const editForm = ref({ slug: '', title: '', department: '', content: '' })
 const editorRef = ref(null)
 const linkDialogVisible = ref(false)
-const linkForm = ref({ text: '', slug: '' })
+const linkForm = ref({ text: '' })
 
 const totalPages = computed(() => overview.value?.meta?.pageCount || 0)
 const pages = computed(() => overview.value?.pages || [])
@@ -419,8 +412,7 @@ function openCreate() {
   editDialogVisible.value = true
 }
 
-// 捕获编辑器中用户选中的文字，作为内链显示文字
-// 根据选中文字自动识别目标页面：精确 > 包含 > 模糊
+// 根据文字自动识别目标页面：精确 > 包含 > 模糊
 function autoMatchPage(text) {
   if (!text) return null
   const q = text.trim().toLowerCase()
@@ -428,7 +420,7 @@ function autoMatchPage(text) {
   // 1) 精确匹配标题/显示名
   let hit = list.find(p => (p.title || '').toLowerCase() === q || (p.display || '').toLowerCase() === q)
   if (hit) return hit
-  // 2) 选中文字包含页面名，或页面名包含选中文字
+  // 2) 包含匹配
   hit = list.find(p => {
     const t = (p.title || '').toLowerCase()
     const d = (p.display || '').toLowerCase()
@@ -444,29 +436,29 @@ function autoMatchPage(text) {
   return hit || null
 }
 
+// 实时识别结果（随显示文字输入自动更新，无需手动选择）
+const autoMatchedPage = computed(() => autoMatchPage(linkForm.value.text))
+
+// 捕获编辑器中用户选中的文字，作为内链显示文字
 function openInternalLink() {
   const selection = window.getSelection()
   const selected = selection && selection.toString().trim()
-  const matched = autoMatchPage(selected)
-  linkForm.value = { text: selected || '', slug: matched?.slug || '' }
+  linkForm.value = { text: selected || '', slug: '' }
   linkDialogVisible.value = true
-  if (matched) {
-    ElMessage.success(`已自动识别为「${matched.display || matched.title}」`)
-  }
 }
 
 function insertInternalLink() {
-  if (!linkForm.value.slug) {
-    ElMessage.warning('请选择目标页面')
+  const target = autoMatchedPage.value
+  if (!target) {
+    ElMessage.warning('未找到匹配的 WIKI 页面')
     return
   }
-  const target = pages.value.find(p => p.slug === linkForm.value.slug)
-  const text = linkForm.value.text.trim() || (target?.display || target?.title || linkForm.value.slug)
+  const text = linkForm.value.text.trim() || (target.display || target.title)
   // 内链使用 #/wiki/<slug> 格式，正文点击时由 handleContentClick 转为系统内跳转
-  const linkHtml = `<a href="#/wiki/${linkForm.value.slug}" style="color:#409EFF;text-decoration:underline;">${text}</a>`
+  const linkHtml = `<a href="#/wiki/${target.slug}" style="color:#409EFF;text-decoration:underline;">${text}</a>`
   editForm.value.content = (editForm.value.content || '') + '\n' + linkHtml + '\n'
   linkDialogVisible.value = false
-  ElMessage.success('内链已插入正文末尾')
+  ElMessage.success(`已插入指向「${target.display || target.title}」的内链`)
 }
 
 function openEdit() {
@@ -678,7 +670,20 @@ watch(() => route.params.slug, async () => {
 
 .wiki-editor-actions { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
 .wiki-editor-tip { font-size: 12px; color: #94a3b8; }
-.wiki-link-option-en { float: right; color: #94a3b8; font-size: 12px; }
+.wiki-auto-match-result {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 8px 12px; background: #f0f9ff; border: 1px solid #bae6fd;
+  border-radius: 6px; font-size: 13px; color: #0c4a6e;
+}
+.wiki-auto-match-result .el-icon { color: #0284c7; }
+.wiki-auto-match-name { font-weight: 600; }
+.wiki-auto-match-en { color: #94a3b8; font-size: 12px; }
+.wiki-auto-match-result .el-tag { margin-left: auto; }
+.wiki-auto-match-empty {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 8px 12px; background: #f8fafc; border: 1px dashed #cbd5e1;
+  border-radius: 6px; font-size: 13px; color: #94a3b8;
+}
 
 @media (max-width: 900px) {
   .wiki-page { padding: 0 12px 12px; }
