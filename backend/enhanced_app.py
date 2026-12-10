@@ -504,20 +504,22 @@ class User(db.Model):
         return Position.query.filter_by(name=self.position).first()
 
     def is_system_admin(self):
-        """是否为系统管理员（可查看所有部门）。
+        """是否为平台管理员（可查看所有部门 / 全部项目）。
 
-        系统管理员仅包括：is_super_admin / is_admin / Position.is_admin。
-        部门经理（Position.is_manager）拥有的是部门级管理权限，
-        其可见范围由 position.permissions 精确控制，不再全域放行。
+        只看 users 表的两列：is_super_admin / is_admin。
+        positions.is_admin 不再参与判定 —— 职位只提供权限码与数据范围，
+        否则「软件部经理」「项目经理」这类职位会自动拿到全系统数据可见权。
         """
-        if self.is_super_admin:
-            return True
-        if self.is_admin:
-            return True
+        return bool(self.is_super_admin or self.is_admin)
+
+    def is_position_admin(self):
+        """职位本身是否被标记为管理员职位。
+
+        仅用于管理约束（如「不得修改同级或更高职位的人」），
+        不产生任何数据可见范围或权限码豁免。
+        """
         position_info = self.get_position_info()
-        if position_info:
-            return bool(position_info.is_admin)
-        return False
+        return bool(position_info and position_info.is_admin)
 
     def is_department_manager(self):
         """是否为部门经理（可查看自己部门的成员）"""
@@ -569,33 +571,42 @@ class User(db.Model):
         self.custom_permissions = json.dumps(permissions_dict)
 
     def check_permission(self, permission_code):
-        """综合检查用户是否有特定权限（结合职位权限和自定义权限）。
+        """综合检查用户是否有特定权限。
 
-        部门经理（is_manager）不再自动放行全部权限，
-        仅按其 position.permissions 中显式列出的权限授权。
+        判定顺序（与前端 hasPerm 对齐，denied 最先生效）：
+
+            1. 平台管理员（users.is_super_admin / users.is_admin）→ True
+            2. custom_permissions.denied 命中 → False（对职位管理员同样生效）
+            3. custom_permissions.allowed 命中 → True
+            4. positions.permissions 中的 grants（支持 code@scope）命中 → True
+            5. 默认 False
+
+        与旧实现的区别：不再因 position.is_admin 直接返回 True。
+        职位只提供权限码，不再产生"身份短路"，否则给经理设的 denied 永远无效。
         """
-        if self.is_super_admin:
+        # 身份只来自 users 表的两列，不看职位
+        if self.is_super_admin or self.is_admin:
+            return True
+
+        custom_perms = self.get_custom_permissions()
+
+        # denied 优先，职位管理员也会被拦住
+        if permission_code in custom_perms.get('denied', []):
+            return False
+
+        if permission_code in custom_perms.get('allowed', []):
             return True
 
         position_info = self.get_position_info()
         if position_info:
-            if position_info.is_admin:
-                return True
-
-            import json
             try:
-                perms = json.loads(position_info.permissions) if position_info.permissions else []
-                if permission_code in perms:
+                from utils.grants import grant_codes
+                codes = grant_codes(position_info.permissions,
+                                    getattr(position_info, 'scope', None) or 'SELF')
+                if permission_code in codes:
                     return True
-            except:
+            except Exception:
                 pass
-
-        custom_perms = self.get_custom_permissions()
-        if permission_code in custom_perms.get('allowed', []):
-            return True
-
-        if permission_code in custom_perms.get('denied', []):
-            return False
 
         return False
 
@@ -651,11 +662,53 @@ class User(db.Model):
             except Exception:
                 pass
 
-        # 未配置时：系统管理员/管理员/经理 -> 全部；普通用户 -> 默认
+        # 未配置时：平台管理员 -> 全部；无职位账号 -> 最小集；其余 -> 按授权推导
         if self.is_system_admin():
             return [m['code'] for m in MODULE_CATALOG]
 
-        return get_default_accessible_modules()
+        if not self.position:
+            # 无职位（多为外部同步账号）：给最小可用集，避免落到默认 12 模块
+            minimal = {'module:dashboard', 'module:todo', 'module:plan', 'module:knowledge'}
+            return [m['code'] for m in MODULE_CATALOG if m['code'] in minimal]
+
+        # 从职位授权推导模块：有该域任一权限码才显示对应菜单，
+        # 避免「菜单能点、进去 403」；个人工作台始终保留。
+        domain_to_module = {
+            'project': 'module:project', 'bug': 'module:bug',
+            'requirement': 'module:requirement', 'test': 'module:test',
+            'risk': 'module:risk', 'material': 'module:material',
+            'contract': 'module:contract', 'attendance': 'module:attendance',
+            'knowledge': 'module:knowledge', 'activity': 'module:activity',
+            'monitoring': 'module:monitoring', 'user': 'module:user',
+            'department': 'module:department', 'settings': 'module:settings',
+            'todo': 'module:todo', 'plan': 'module:plan',
+            'dashboard': 'module:dashboard', 'statistics': 'module:dashboard',
+            'module_perm': 'module:user', 'template': 'module:user',
+        }
+        try:
+            from utils.grants import grant_codes
+            position_info = self.get_position_info()
+            codes = grant_codes(
+                getattr(position_info, 'permissions', None),
+                getattr(position_info, 'scope', None) or 'SELF'
+            )
+            custom = self.get_custom_permissions() or {}
+            codes |= set(custom.get('allowed') or [])
+            codes -= set(custom.get('denied') or [])
+        except Exception:
+            codes = set()
+
+        derived = {'module:dashboard', 'module:todo', 'module:plan'}
+        for code in codes:
+            module_code = domain_to_module.get(code.split(':')[0])
+            if module_code:
+                derived.add(module_code)
+
+        if len(derived) == 3:
+            # 授权解析不出任何业务域：退回默认集，避免整个系统只剩三个菜单
+            return get_default_accessible_modules()
+
+        return [m['code'] for m in MODULE_CATALOG if m['code'] in derived]
 
     def set_accessible_modules(self, modules):
         """设置用户可见的大功能模块编码列表
@@ -709,6 +762,7 @@ class Position(db.Model):
     permissions = Column(Text, default='[]')
     is_admin = Column(Boolean, default=False)
     is_manager = Column(Boolean, default=False)
+    scope = Column(String(16), default='SELF')
     created_at = Column(DateTime, default=naive_now)
     updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
     
@@ -720,6 +774,7 @@ class Position(db.Model):
             'permissions': self.permissions,
             'is_admin': self.is_admin,
             'is_manager': self.is_manager,
+            'scope': self.scope,
             'created_at': to_utc_iso(self.created_at) if self.created_at else None,
             'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
@@ -3900,7 +3955,6 @@ def register_api_blueprints():
     # 注册 api_bp 到 Flask app
     app.register_blueprint(api_bp)
     _api_blueprints_registered = True
-    print("API blueprints registered successfully")
 
     # 注册全局错误处理
     @app.errorhandler(500)
@@ -4450,6 +4504,7 @@ def migrate_database():
                     db.text("SELECT DISTINCT department FROM users WHERE department IS NOT NULL AND department != ''")
                 ).fetchall()
                 
+                dept_created = 0
                 for dept in existing_departments:
                     dept_name = dept[0]
                     if dept_name:
@@ -4463,9 +4518,11 @@ def migrate_database():
                                 db.text("INSERT INTO departments (name, created_at, updated_at) VALUES (:name, datetime('now'), datetime('now'))"),
                                 {'name': dept_name}
                             )
+                            dept_created += 1
                 
                 db.session.commit()
-                logger.info("部门数据迁移成功")
+                if dept_created:
+                    logger.info(f"部门数据同步：新增 {dept_created} 个")
             except Exception as e:
                 db.session.rollback()
                 logger.warning(f"部门数据迁移失败: {str(e)}")
@@ -4477,10 +4534,10 @@ def migrate_database():
                     db.text("SELECT DISTINCT position FROM users WHERE position IS NOT NULL AND position != ''")
                 ).fetchall()
 
-                # 定义常见管理职位名称（中英文）
-                admin_position_names = ['admin', 'manager', 'administrator', '系统管理员', '经理', '管理员', '部门经理']
-                manager_position_names = ['manager', 'project_manager', 'department_manager', '经理', '项目经理', '部门经理', '主管']
-
+                # 职位不再按名称推断身份。is_admin 只允许显式分配给特权职位
+                # （超级管理员 / 系统管理员），否则「软件部经理」这类职位
+                # 会在每次启动时被自动提权为系统管理员。
+                pos_created = 0
                 for pos in existing_positions:
                     pos_name = pos[0]
                     if pos_name:
@@ -4490,57 +4547,24 @@ def migrate_database():
                             {'name': pos_name}
                         ).fetchone()
                         if not existing:
-                            # 判断职位是否为管理员或经理
-                            pos_name_lower = pos_name.lower()
-                            is_admin = any(admin_name in pos_name_lower or pos_name_lower in admin_name
-                                         for admin_name in admin_position_names)
-                            is_manager = any(manager_name in pos_name_lower or pos_name_lower in manager_position_names
-                                           for manager_name in manager_position_names)
-
                             db.session.execute(
                                 db.text("INSERT INTO positions (name, is_admin, is_manager, permissions, created_at, updated_at) VALUES (:name, :is_admin, :is_manager, :permissions, datetime('now'), datetime('now'))"),
                                 {
                                     'name': pos_name,
-                                    'is_admin': is_admin,
-                                    'is_manager': is_manager,
+                                    'is_admin': False,
+                                    'is_manager': False,
                                     'permissions': '[]'
                                 }
                             )
-                            logger.info(f"创建职位: {pos_name}, is_admin={is_admin}, is_manager={is_manager}")
+                            pos_created += 1
+                            logger.info(f"创建职位: {pos_name}, is_admin=False, is_manager=False")
 
                 db.session.commit()
-                logger.info("职位数据迁移成功")
+                if pos_created:
+                    logger.info(f"职位数据同步：新增 {pos_created} 个")
 
-                # 修复已存在职位的权限（为Manager等职位设置正确的is_admin和is_manager）
-                try:
-                    all_positions = db.session.execute(
-                        db.text("SELECT id, name, is_admin, is_manager FROM positions")
-                    ).fetchall()
-
-                    for pos_id, pos_name, current_is_admin, current_is_manager in all_positions:
-                        pos_name_lower = pos_name.lower()
-                        should_be_admin = any(admin_name in pos_name_lower or pos_name_lower in admin_name
-                                             for admin_name in admin_position_names)
-                        should_be_manager = any(manager_name in pos_name_lower or pos_name_lower in manager_name
-                                               for manager_name in manager_position_names)
-
-                        # 如果当前权限与应该有的权限不一致，则更新
-                        if current_is_admin != should_be_admin or current_is_manager != should_be_manager:
-                            db.session.execute(
-                                db.text("UPDATE positions SET is_admin = :is_admin, is_manager = :is_manager WHERE id = :id"),
-                                {
-                                    'id': pos_id,
-                                    'is_admin': should_be_admin,
-                                    'is_manager': should_be_manager
-                                }
-                            )
-                            logger.info(f"更新职位权限: {pos_name}, is_admin={should_be_admin}, is_manager={should_be_manager}")
-
-                    db.session.commit()
-                    logger.info("职位权限修复完成")
-                except Exception as e:
-                    db.session.rollback()
-                    logger.warning(f"职位权限修复失败: {str(e)}")
+                # 已存在职位的 is_admin / is_manager 不再被启动流程改写，
+                # 由 scripts/seed_position_permissions.py 统一维护。
 
             except Exception as e:
                 db.session.rollback()
@@ -4550,17 +4574,19 @@ def migrate_database():
                 from models.permissions import DEFAULT_ROLES, PermissionCodes
                 import json
 
+                # 仅「系统管理员」是特权职位；其余一律 is_admin=False。
+                # 身份只能由 users 表或显式运维操作赋予，不能由职位名推断。
                 default_positions = [
-                    {'name': '系统管理员', 'is_admin': True, 'is_manager': True, 'permissions': 'all'},
-                    {'name': '经理', 'is_admin': True, 'is_manager': True, 'permissions': 'all'},
-                    {'name': '项目经理', 'is_admin': False, 'is_manager': True, 'permissions': json.dumps(DEFAULT_ROLES.get('project_manager', {}).get('permissions', []))},
-                    {'name': '测试工程师', 'is_admin': False, 'is_manager': False, 'permissions': json.dumps(DEFAULT_ROLES.get('test_engineer', {}).get('permissions', []))},
-                    {'name': '软件工程师', 'is_admin': False, 'is_manager': False, 'permissions': json.dumps(DEFAULT_ROLES.get('software_engineer', {}).get('permissions', []))},
-                    {'name': '普通用户', 'is_admin': False, 'is_manager': False, 'permissions': json.dumps(DEFAULT_ROLES.get('user', {}).get('permissions', []))},
-                    {'name': '人事专员', 'is_admin': False, 'is_manager': True, 'permissions': json.dumps(DEFAULT_ROLES.get('hr', {}).get('permissions', []))},
-                    {'name': '部门经理', 'is_admin': False, 'is_manager': True, 'permissions': json.dumps(DEFAULT_ROLES.get('department_manager', {}).get('permissions', []))},
+                    {'name': '系统管理员', 'is_admin': True, 'is_manager': False, 'permissions': '[]'},
+                    {'name': '项目经理', 'is_admin': False, 'is_manager': True, 'permissions': DEFAULT_ROLES.get('project_manager', {}).get('permissions', [])},
+                    {'name': '测试工程师', 'is_admin': False, 'is_manager': False, 'permissions': DEFAULT_ROLES.get('test_engineer', {}).get('permissions', [])},
+                    {'name': '软件工程师', 'is_admin': False, 'is_manager': False, 'permissions': DEFAULT_ROLES.get('software_engineer', {}).get('permissions', [])},
+                    {'name': '普通用户', 'is_admin': False, 'is_manager': False, 'permissions': DEFAULT_ROLES.get('user', {}).get('permissions', [])},
+                    {'name': '人事专员', 'is_admin': False, 'is_manager': False, 'permissions': DEFAULT_ROLES.get('hr', {}).get('permissions', [])},
+                    {'name': '部门经理', 'is_admin': False, 'is_manager': True, 'permissions': DEFAULT_ROLES.get('department_manager', {}).get('permissions', [])},
                 ]
 
+                default_pos_created = 0
                 for pos_data in default_positions:
                     existing = db.session.execute(
                         db.text("SELECT id FROM positions WHERE name = :name"),
@@ -4568,8 +4594,10 @@ def migrate_database():
                     ).fetchone()
                     if not existing:
                         perm_value = pos_data['permissions']
-                        if perm_value != 'all':
-                            perm_value = json.dumps(pos_data['permissions'])
+                        # 只有 list/dict 才序列化；已是 JSON 字符串的原样写入，
+                        # 避免出现 '"[...]"' 这种双重编码（解析后是 str 而非 list）
+                        if not isinstance(perm_value, str):
+                            perm_value = json.dumps(perm_value)
                         db.session.execute(
                             db.text("INSERT INTO positions (name, is_admin, is_manager, permissions, created_at, updated_at) VALUES (:name, :is_admin, :is_manager, :permissions, datetime('now'), datetime('now'))"),
                             {
@@ -4579,14 +4607,16 @@ def migrate_database():
                                 'permissions': perm_value
                             }
                         )
+                        default_pos_created += 1
 
                 db.session.commit()
-                logger.info("默认职位创建成功")
+                if default_pos_created:
+                    logger.info(f"默认职位补齐：新增 {default_pos_created} 个")
             except Exception as e:
                 db.session.rollback()
                 logger.warning(f"创建默认职位失败: {str(e)}")
 
-        logger.info("数据库迁移检查完成")
+        logger.debug("数据库迁移检查完成")
     except Exception as e:
         logger.error(f"数据库迁移检查失败: {str(e)}")
 
@@ -4601,7 +4631,10 @@ def ensure_performance_indexes():
 
     try:
         created = ensure_indexes(db.engine)
-        logger.info(f"高频查询索引检查完成（{created} 项）")
+        if created:
+            logger.info(f"高频查询索引已补建 {created} 项")
+        else:
+            logger.debug("高频查询索引检查完成（无变更）")
     except Exception as e:
         logger.warning(f"创建性能索引失败（已忽略）: {e}")
 
@@ -4629,7 +4662,7 @@ def init_db():
             # 为高频查询字段补建索引（幂等，失败不阻断启动）
             ensure_performance_indexes()
             
-            logger.info("数据库表创建完成")
+            logger.debug("数据库表创建完成")
             
             # 创建默认管理员：仅在不存在时创建，且不再自动给已有账号提权
             try:
@@ -4680,14 +4713,14 @@ def init_db():
                     else:
                         logger.warning("已通过 INITIAL_ADMIN_PASSWORD 创建管理员，首次登录必须修改密码")
                 else:
-                    logger.info("管理员用户已存在，跳过创建（不会自动提权）")
+                    logger.debug("管理员用户已存在，跳过创建（不会自动提权）")
                     
             except Exception as e:
                 logger.warning(f"创建默认用户失败: {str(e)}")
                 db.session.rollback()
                 # 继续执行，不中断应用启动
             
-            logger.info("数据库初始化完成")
+            logger.debug("数据库初始化完成")
 
             # 创建测试数据 - 已禁用
             # create_test_data()

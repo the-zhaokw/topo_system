@@ -50,6 +50,13 @@ def get_risks():
 
     query = Risk.query
 
+    # 行级数据范围：无 risk:view 授权或项目不可见时返回空集
+    from utils.scope import apply_project_scope
+    query = apply_project_scope(
+        query, Risk.project_id, current_user, 'risk:view',
+        own_cols=(Risk.created_by, Risk.assigned_to)
+    )
+
     if project_id:
         query = query.filter(Risk.project_id == project_id)
 

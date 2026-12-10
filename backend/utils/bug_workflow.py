@@ -26,7 +26,7 @@ REQUIRED_FIELD_LABELS = {
     'reopen_reason': '重新打开原因',
     'reject_reason': '拒绝原因',
     'verification_notes': '验证说明',
-    'assigned_to': '处理人',
+    'assigned_to': '解决者',
 }
 
 TRANSITION_BUTTON_TYPES = {
@@ -73,15 +73,13 @@ STATUS_PERMISSION_CODES = tuple(sorted(set(PERMISSION_BY_TARGET_STATUS.values())
 
 # 流转配置：所有合法 from -> to 转换都在这里维护。
 TRANSITIONS = {
+    # 新建/打开状态的缺陷尚未指定解决者，只允许先「分配处理」；
+    # 「开始处理」「拒绝」都需要先有明确的责任人，因此在分配后才开放。
     'new': [
-        {'to': 'assigned', 'label': '分配处理'},
-        {'to': 'in_progress', 'label': '开始处理'},
-        {'to': 'rejected', 'label': '拒绝', 'required_fields': ['reject_reason']},
+        {'to': 'assigned', 'label': '分配处理', 'required_fields': ['assigned_to']},
     ],
     'open': [
-        {'to': 'assigned', 'label': '分配处理'},
-        {'to': 'in_progress', 'label': '开始处理'},
-        {'to': 'rejected', 'label': '拒绝', 'required_fields': ['reject_reason']},
+        {'to': 'assigned', 'label': '分配处理', 'required_fields': ['assigned_to']},
     ],
     'assigned': [
         {'to': 'in_progress', 'label': '开始处理'},
@@ -251,6 +249,15 @@ def apply_status_transition(bug, new_status, user_id=None, data=None):
             bug.assigned_to = int(payload['assigned_to'])
         except (TypeError, ValueError):
             pass
+
+    # 分配处理时同步登记「解决者」，分配后该用户即为责任人（可开始处理/标记解决）
+    if target == 'assigned':
+        resolver_id = payload.get('resolved_by') or payload.get('resolver_id')
+        if resolver_id not in (None, ''):
+            try:
+                bug.resolved_by = int(resolver_id)
+            except (TypeError, ValueError):
+                pass
 
     if target == 'resolved':
         bug.resolved_at = now_china()

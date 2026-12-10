@@ -98,7 +98,7 @@ def get_users():
     # 权限检查：所有已登录用户都可以查看用户列表（用于选择指派人等场景）
     # 但普通用户只能看到基本用户信息（不包含敏感字段）
     position_info = current_user.get_position_info()
-    is_admin = current_user.is_super_admin or (position_info and position_info.is_admin)
+    is_admin = current_user.is_system_admin()
 
     # 使用增强日志系统记录请求
     try:
@@ -234,7 +234,7 @@ def search_users():
 
     # 权限检查：只有管理员可以搜索用户
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+    if not current_user.is_system_admin():
         return error_response('权限不足', 403)
     
     query = request.args.get('q', '').strip()
@@ -315,7 +315,7 @@ def get_user(user_id):
 
     # 权限检查：只能查看自己的信息或管理员可以查看所有
     position_info = current_user.get_position_info()
-    is_admin = current_user.is_super_admin or (position_info and position_info.is_admin)
+    is_admin = current_user.is_system_admin()
     if current_user_id != user_id and not is_admin:
         return error_response('权限不足', 403)
 
@@ -371,7 +371,7 @@ def get_user_home(user_id):
         return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    is_admin = current_user.is_super_admin or (position_info and position_info.is_admin)
+    is_admin = current_user.is_system_admin()
     is_self = current_user_id == user_id
 
     user = db.session.query(User).get(user_id)
@@ -610,7 +610,7 @@ def create_user():
 
     # 权限检查：只有管理员可以创建用户
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+    if not current_user.is_system_admin():
         return error_response('权限不足', 403)
 
     # 使用增强日志系统记录请求
@@ -809,9 +809,9 @@ def update_user(user_id):
         if any(k in data for k in admin_only_fields):
             return jsonify({'error': '无权修改职位/角色/激活状态或权限字段'}), 403
 
-    # 防止修改管理员账号
+    # 防止修改管理员账号（含管理层职位：positions.is_admin / is_manager）
     user_position = user.get_position_info()
-    if user_position and user_position.is_admin and current_user.id != user.id and not current_user.is_super_admin:
+    if user_position and (user_position.is_admin or user_position.is_manager) and current_user.id != user.id and not current_user.is_super_admin:
         try:
             log_manager = get_log_manager()
             log_manager.audit(
@@ -1011,9 +1011,9 @@ def delete_user(user_id):
     if current_user.id == user_id:
         return jsonify({'error': '不能删除自己的账号'}), 403
 
-    # 防止删除管理员账号
+    # 防止删除管理员账号（含管理层职位）
     user_position = user.get_position_info()
-    if user_position and user_position.is_admin:
+    if user_position and (user_position.is_admin or user_position.is_manager):
         if not current_user.is_super_admin:
             try:
                 log_manager = get_log_manager()
@@ -1289,7 +1289,7 @@ def batch_delete_users():
         return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    is_admin = current_user.is_super_admin or (position_info and position_info.is_admin)
+    is_admin = current_user.is_system_admin()
     if not is_admin:
         return jsonify({'error': '权限不足，无法批量删除用户'}), 403
 
@@ -1298,7 +1298,7 @@ def batch_delete_users():
         user = db.session.query(User).get(user_id)
         if user:
             user_pos = user.get_position_info()
-            if user_pos and user_pos.is_admin:
+            if user_pos and (user_pos.is_admin or user_pos.is_manager):
                 admin_users.append(user.username)
 
     if admin_users:
@@ -1352,7 +1352,7 @@ def export_users(format_type):
         return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+    if not current_user.is_system_admin():
         return error_response('权限不足', 403)
 
     users = User.query.all()
@@ -1489,7 +1489,7 @@ def import_users():
         return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+    if not current_user.is_system_admin():
         return error_response('权限不足', 403)
 
     if 'file' not in request.files:
@@ -1697,7 +1697,7 @@ def get_departments():
         return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+    if not current_user.is_system_admin():
         return error_response('权限不足', 403)
 
     departments = Department.query.order_by(Department.name).all()
@@ -1718,7 +1718,7 @@ def get_department_members(department_name):
         return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+    if not current_user.is_system_admin():
         return error_response('权限不足', 403)
     
     page, per_page = clamp_pagination(request.args.get('page'), request.args.get('per_page'))
@@ -1772,7 +1772,7 @@ def create_department():
         return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+    if not current_user.is_system_admin():
         return error_response('权限不足', 403)
 
     data = request.get_json()
@@ -1808,7 +1808,7 @@ def update_department(old_department_name):
         return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+    if not current_user.is_system_admin():
         return error_response('权限不足', 403)
 
     data = request.get_json()
@@ -1855,7 +1855,7 @@ def delete_department(department_name):
         return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+    if not current_user.is_system_admin():
         return error_response('权限不足', 403)
 
     users_in_department = db.session.query(User).filter_by(department=department_name).all()
@@ -1889,7 +1889,7 @@ def batch_add_department_members(department_name):
         return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+    if not current_user.is_system_admin():
         return error_response('权限不足', 403)
 
     data = request.get_json()
@@ -1937,7 +1937,7 @@ def batch_remove_department_members(department_name):
         return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+    if not current_user.is_system_admin():
         return error_response('权限不足', 403)
 
     data = request.get_json()
@@ -2002,7 +2002,7 @@ def get_position_members(position_name):
         return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+    if not current_user.is_system_admin():
         return error_response('权限不足', 403)
 
     page, per_page = clamp_pagination(request.args.get('page'), request.args.get('per_page'))
@@ -2056,7 +2056,7 @@ def create_position():
         return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+    if not current_user.is_system_admin():
         return error_response('权限不足', 403)
 
     data = request.get_json()
@@ -2092,7 +2092,7 @@ def update_position(old_position_name):
         return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+    if not current_user.is_system_admin():
         return error_response('权限不足', 403)
 
     data = request.get_json()
@@ -2139,7 +2139,7 @@ def delete_position(position_name):
         return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+    if not current_user.is_system_admin():
         return error_response('权限不足', 403)
 
     users_with_position = db.session.query(User).filter_by(position=position_name).all()
@@ -2320,7 +2320,7 @@ def batch_update_user_role():
         return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+    if not current_user.is_system_admin():
         return error_response('权限不足', 403)
 
     if not new_position:
@@ -2373,7 +2373,7 @@ def get_position_list():
         return error_response('用户不存在', 404)
 
     position_info = current_user.get_position_info()
-    if not (current_user.is_super_admin or (position_info and position_info.is_admin)):
+    if not current_user.is_system_admin():
         return error_response('权限不足', 403)
 
     positions = Position.query.all()

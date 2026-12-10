@@ -13,6 +13,160 @@ logger = logging.getLogger(__name__)
 
 test_management_bp = Blueprint('test_management', __name__, url_prefix='/test-management')
 
+
+# ==================== 蓝图级权限守卫 ====================
+# 测试管理此前 36 个路由只有 @jwt_required()，任何登录用户都能读写任意项目的
+# 测试集/用例。这里用单点守卫统一处理：权限码（按端点映射）+ 项目级 scope。
+
+_TEST_ENDPOINT_CODES = {
+    'get_test_suites': 'test:view',
+    'get_test_suite_by_id': 'test:view',
+    'create_test_suite': 'test:suite_create',
+    'update_test_suite': 'test:suite_edit',
+    'delete_test_suite': 'test:suite_delete',
+    'batch_operate_suites': 'test:suite_edit',
+    'get_suite_version_history': 'test:view',
+    'get_cases_by_suite': 'test:view',
+    'get_case_by_id': 'test:view',
+    'create_test_case': 'test:case_create',
+    'update_test_case': 'test:case_edit',
+    'delete_test_case': 'test:case_delete',
+    'batch_operate_cases': 'test:case_edit',
+    'get_case_history': 'test:view',
+    'submit_case_review': 'test:case_review',
+    'initiate_case_review': 'test:case_review',
+    'get_case_reviews': 'test:view',
+    'approve_case_review': 'test:case_review',
+    'reject_case_review': 'test:case_review',
+    'cancel_case_review': 'test:case_review',
+    'copy_case': 'test:case_create',
+    'get_executions_by_project': 'test:view',
+    'get_execution_by_id': 'test:view',
+    'create_execution': 'test:execution_create',
+    'update_execution': 'test:execution_edit',
+    'delete_execution': 'test:execution_delete',
+    'submit_test_result': 'test:result_submit',
+    'get_results_by_case': 'test:view',
+    'create_requirement_link': 'test:case_edit',
+    'delete_requirement_link': 'test:case_edit',
+    'get_links_by_case': 'test:view',
+    'get_links_by_requirement': 'test:view',
+    'get_project_statistics': 'test:view_report',
+    'get_execution_report': 'test:view_report',
+    'get_project_test_report': 'test:view_report',
+    'get_test_dashboard': 'test:view_report',
+    'export_test_cases': 'test:export',
+    'import_test_cases': 'test:import',
+    'export_execution_report': 'test:export',
+}
+
+
+def _resolve_test_project_ids():
+    """从路由参数或请求体反推本次请求涉及的项目 id 集合（可能为空）。"""
+    try:
+        from enhanced_app import TestSuite, TestCase, TestExecution, TestCaseReview, TestCaseRequirementLink
+    except Exception:
+        return set()
+
+    ids = set()
+    va = request.view_args or {}
+
+    def add(v):
+        try:
+            if v is not None:
+                ids.add(int(v))
+        except (TypeError, ValueError):
+            pass
+
+    if 'project_id' in va:
+        add(va['project_id'])
+    if 'suite_id' in va:
+        suite = TestSuite.query.get(va['suite_id'])
+        if suite:
+            add(suite.project_id)
+    if 'case_id' in va:
+        case = TestCase.query.get(va['case_id'])
+        if case:
+            suite = TestSuite.query.get(case.suite_id)
+            if suite:
+                add(suite.project_id)
+    if 'execution_id' in va:
+        execution = TestExecution.query.get(va['execution_id'])
+        if execution:
+            add(execution.project_id)
+    if 'review_id' in va:
+        review = TestCaseReview.query.get(va['review_id'])
+        if review:
+            add(review.project_id)
+    if 'link_id' in va:
+        link = TestCaseRequirementLink.query.get(va['link_id'])
+        if link:
+            case = TestCase.query.get(link.test_case_id)
+            if case:
+                suite = TestSuite.query.get(case.suite_id)
+                if suite:
+                    add(suite.project_id)
+
+    data = request.get_json(silent=True) or {}
+    add(data.get('project_id'))
+    add(data.get('target_project_id'))
+    for key in ('suite_id', 'target_suite_id'):
+        if data.get(key):
+            suite = TestSuite.query.get(data[key])
+            if suite:
+                add(suite.project_id)
+    for key in ('suite_ids', 'case_ids'):
+        for item in (data.get(key) or []):
+            if key == 'suite_ids':
+                suite = TestSuite.query.get(item)
+                if suite:
+                    add(suite.project_id)
+            else:
+                case = TestCase.query.get(item)
+                if case:
+                    suite = TestSuite.query.get(case.suite_id)
+                    if suite:
+                        add(suite.project_id)
+
+    return ids
+
+
+@test_management_bp.before_request
+def _guard_test_management():
+    """权限码 + 项目 scope 双重校验，缺一即 403。"""
+    from flask import jsonify
+    from flask_jwt_extended import verify_jwt_in_request, get_jwt_identity
+    from enhanced_app import User
+    from utils.scope import effective_scope, can_access_project
+
+    if request.method == 'OPTIONS':   # 放行 CORS 预检
+        return None
+
+    try:
+        verify_jwt_in_request()
+    except Exception:
+        return jsonify({'error': '未登录或登录已过期'}), 401
+
+    user = User.query.get(get_jwt_identity())
+    if not user:
+        return jsonify({'error': '用户不存在'}), 401
+
+    endpoint = request.endpoint.rsplit('.', 1)[-1]
+    code = _TEST_ENDPOINT_CODES.get(endpoint)
+    if not code:
+        logger.error('测试管理端点未声明权限码: %s', request.endpoint)
+        return jsonify({'error': '接口未声明权限'}), 403
+
+    if effective_scope(user, code) is None:
+        return jsonify({'error': f'缺少权限：{code}'}), 403
+
+    project_ids = _resolve_test_project_ids()
+    for project_id in project_ids:
+        if not can_access_project(user, code, project_id):
+            return jsonify({'error': '无权访问该项目的测试数据'}), 403
+
+    return None
+
 def get_db_and_models():
     from enhanced_app import db
     from enhanced_app import TestSuite, TestCase, TestStep, TestExecution, TestResult, TestCaseRequirementLink

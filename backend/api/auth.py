@@ -124,8 +124,67 @@ def get_create_audit_log():
     return create_audit_log
 
 
+def _strip_scope_suffix(items):
+    """把 'bug:view@PROJECT' 归一化成 'bug:view'，去重保序。
+
+    前端 hasPerm 按权限码精确比较，带 @scope 会让所有码失配。
+    """
+    out, seen = [], set()
+    for item in items or []:
+        if not isinstance(item, str):
+            continue
+        code = item.split('@', 1)[0].strip()
+        if code and code not in seen:
+            seen.add(code)
+            out.append(code)
+    return out
+
+
+def _effective_permissions(user, position_info):
+    """返回该用户在前端可见的权限码全集。
+
+    平台管理员（users.is_super_admin / users.is_admin）直接返回全部权限码，
+    否则按职位 grants 展开。避免管理员职位 permissions 为空时前端按钮全隐藏。
+    """
+    if user and (getattr(user, 'is_super_admin', False) or getattr(user, 'is_admin', False)):
+        from models.permissions import get_all_permission_codes
+        return sorted(get_all_permission_codes())
+    return _parse_position_permissions(position_info)
+
+
+def _effective_scopes(user, position_info):
+    """返回 {权限码: scope}，供前端做范围感知（例如按他人缺陷隐藏编辑入口）。
+
+    平台管理员用 '*' 表示不限制。
+    """
+    if user and (getattr(user, 'is_super_admin', False) or getattr(user, 'is_admin', False)):
+        return {'*': 'ALL'}
+
+    default_scope = (getattr(position_info, 'scope', None) or 'SELF').upper()
+    scopes = {}
+    try:
+        from utils.grants import parse_grants
+        for code, scope in parse_grants(getattr(position_info, 'permissions', None), default_scope):
+            scopes[code] = scope
+    except Exception:
+        pass
+
+    try:
+        custom = user.get_custom_permissions() if user else {}
+    except Exception:
+        custom = {}
+    for code in custom.get('allowed') or []:
+        scopes.setdefault(code, default_scope)
+    for code in custom.get('denied') or []:
+        scopes.pop(code, None)
+    return scopes
+
+
 def _parse_position_permissions(position_info):
-    """安全解析职位权限，兼容 'all'、JSON 数组及历史脏数据。"""
+    """安全解析职位权限，兼容 'all'、JSON 数组及历史脏数据。
+
+    返回纯权限码列表（不含 @scope 后缀），供前端做按钮级显隐。
+    """
     if not position_info:
         return []
 
@@ -133,7 +192,7 @@ def _parse_position_permissions(position_info):
     if not raw:
         return []
     if isinstance(raw, (list, tuple, set)):
-        return list(raw)
+        return _strip_scope_suffix(raw)
     if not isinstance(raw, str):
         return []
 
@@ -150,10 +209,10 @@ def _parse_position_permissions(position_info):
         return []
 
     if isinstance(parsed, list):
-        return parsed
+        return _strip_scope_suffix(parsed)
     if isinstance(parsed, dict):
         allowed = parsed.get('allowed') or parsed.get('permissions') or []
-        return allowed if isinstance(allowed, list) else []
+        return _strip_scope_suffix(allowed if isinstance(allowed, list) else [])
     return []
 
 
@@ -282,10 +341,11 @@ def register():
             # 获取职位信息
             try:
                 position_info = new_user.get_position_info()
-                is_admin = new_user.is_super_admin or (position_info and position_info.is_admin)
+                # 身份只看 users 表；职位只提供权限码与数据范围
+                is_admin = bool(new_user.is_super_admin or new_user.is_admin)
             except Exception as pos_err:
                 logger.warning(f"获取职位信息失败: {pos_err}")
-                is_admin = new_user.is_super_admin
+                is_admin = bool(new_user.is_super_admin or new_user.is_admin)
 
             return jsonify({
                 'success': True,
@@ -302,6 +362,8 @@ def register():
                         'position': new_user.position,
                         'is_super_admin': new_user.is_super_admin,
                         'is_admin': is_admin,
+                        # 严格意义上的系统管理员（超级管理员或 is_admin 标记），不含部门经理职位
+                        'is_system_admin': bool(new_user.is_super_admin or new_user.is_admin),
                         'phone': new_user.phone,
                         'first_name': new_user.first_name,
                         'last_name': new_user.last_name,
@@ -436,11 +498,12 @@ def login():
             # 获取职位信息
             try:
                 position_info = user.get_position_info()
-                is_admin = user.is_super_admin or (position_info and position_info.is_admin)
+                # 身份只看 users 表；职位只提供权限码与数据范围
+                is_admin = bool(user.is_super_admin or user.is_admin)
             except Exception as pos_err:
                 logger.warning(f"获取职位信息失败: {pos_err}")
                 position_info = None
-                is_admin = user.is_super_admin
+                is_admin = bool(user.is_super_admin or user.is_admin)
 
             # 返回用户信息和令牌
             return jsonify({
@@ -458,6 +521,8 @@ def login():
                         'position': user.position,
                         'is_super_admin': user.is_super_admin,
                         'is_admin': is_admin,
+                        # 严格意义上的系统管理员（超级管理员或 is_admin 标记），不含部门经理职位
+                        'is_system_admin': bool(user.is_super_admin or user.is_admin),
                         'phone': user.phone,
                         'first_name': user.first_name,
                         'last_name': user.last_name,
@@ -508,7 +573,8 @@ def get_current_user():
         
         # 获取职位信息
         position_info = user.get_position_info()
-        is_admin = user.is_super_admin or (position_info and position_info.is_admin)
+        # 身份只看 users 表；职位只提供权限码与数据范围
+        is_admin = bool(user.is_super_admin or user.is_admin)
 
         return jsonify({
             'success': True,
@@ -523,6 +589,8 @@ def get_current_user():
                     'position': user.position,
                     'is_super_admin': user.is_super_admin,
                     'is_admin': is_admin,
+                    # 严格意义上的系统管理员（超级管理员或 is_admin 标记），不含部门经理职位
+                    'is_system_admin': bool(user.is_super_admin or user.is_admin),
                     'phone': user.phone,  # 保留原字段，用于向后兼容
                     'first_name': user.first_name,
                     'last_name': user.last_name,
@@ -539,7 +607,8 @@ def get_current_user():
                     'last_login': to_utc_iso(user.last_login) if user.last_login else None,
                     'accessible_modules': user.get_accessible_modules(),
                     'custom_permissions': user.get_custom_permissions(),
-                    'position_permissions': _parse_position_permissions(position_info),
+                    'position_permissions': _effective_permissions(user, position_info),
+                    'permission_scopes': _effective_scopes(user, position_info),
                     'must_change_password': getattr(user, 'must_change_password', False) or False
                 }
             }

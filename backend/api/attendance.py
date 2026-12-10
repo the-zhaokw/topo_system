@@ -74,10 +74,7 @@ def require_permission(perm_code):
             user = db.session.query(User).get(current_user_id)
             if not user:
                 return _jsonify({'error': '用户不存在'}), 404
-            if user.is_super_admin:
-                return f(*args, **kwargs)
-            position_info = user.get_position_info()
-            if position_info and position_info.is_admin:
+            if user.is_system_admin():
                 return f(*args, **kwargs)
             if not user.check_permission(perm_code):
                 return _jsonify({'error': '权限不足', 'code': 'PERMISSION_DENIED', 'required_permission': perm_code}), 403

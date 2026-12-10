@@ -760,8 +760,15 @@ const formatNotificationTime = (timeString) => {
   return notificationTime.toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' })
 }
 
-// 定时刷新通知（每5分钟）
+// 定时刷新通知（60秒；窗口重新获得焦点/切回标签页时立即刷新，保证分配等通知及时可见）
+const NOTIFICATION_POLL_INTERVAL = 60 * 1000
 let notificationInterval = null
+
+const refreshNotificationsIfActive = () => {
+  if (!userStore.token) return
+  if (document.visibilityState && document.visibilityState !== 'visible') return
+  loadNotifications()
+}
 
 // 监听用户登录状态变化，加载通知
 watch(() => userStore.token, (newToken) => {
@@ -769,7 +776,7 @@ watch(() => userStore.token, (newToken) => {
     loadNotifications()
     // 启动定时刷新
     if (notificationInterval) clearInterval(notificationInterval)
-    notificationInterval = setInterval(loadNotifications, 5 * 60 * 1000) // 5分钟
+    notificationInterval = setInterval(loadNotifications, NOTIFICATION_POLL_INTERVAL)
   } else {
     // 清除定时器
     if (notificationInterval) {
@@ -782,12 +789,17 @@ watch(() => userStore.token, (newToken) => {
   }
 }, { immediate: true })
 
+document.addEventListener('visibilitychange', refreshNotificationsIfActive)
+window.addEventListener('focus', refreshNotificationsIfActive)
+
 // 组件卸载时清除定时器
 onUnmounted(() => {
   if (notificationInterval) {
     clearInterval(notificationInterval)
     notificationInterval = null
   }
+  document.removeEventListener('visibilitychange', refreshNotificationsIfActive)
+  window.removeEventListener('focus', refreshNotificationsIfActive)
   window.removeEventListener('mousemove', handleUserActivity)
   window.removeEventListener('keydown', handleUserActivity)
   window.removeEventListener('click', handleUserActivity)

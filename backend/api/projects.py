@@ -26,10 +26,7 @@ from utils.permission_unified import (
 def _check_proj_perm(user, perm_code):
     if not user:
         return False
-    if user.is_super_admin:
-        return True
-    pos = user.get_position_info()
-    if pos and pos.is_admin:
+    if user.is_system_admin():
         return True
     if user.check_permission(perm_code):
         return True
@@ -71,6 +68,17 @@ logger = logging.getLogger(__name__)
 def _is_project_admin(user):
     """统一判断系统管理员（兼容 position 权限模型，不再依赖已废弃的 role 字段）。"""
     return bool(user and _is_system_admin(user))
+
+
+def _can_view_all_projects(user):
+    """是否可跨项目查看全部项目。
+
+    仅超级管理员或 users.is_admin 标记，不含 Position.is_admin（部门经理职位），
+    保证「不在项目成员里就不出现在项目列表/个人参与的项目中」。
+    """
+    if not user:
+        return False
+    return bool(getattr(user, 'is_super_admin', False) or getattr(user, 'is_admin', False))
 
 
 def get_log_manager_safe():
@@ -177,7 +185,7 @@ def get_projects():
     user_id = request.args.get('user_id', type=int)
 
     # 非管理员不允许查询其他用户的项目，防止通过 user_id 越权枚举
-    if user_id and not _is_project_admin(current_user):
+    if user_id and not _can_view_all_projects(current_user):
         user_id = int(current_user_id)
 
     # 构建查询 - 使用 joinedload 避免 N+1 查询
@@ -189,8 +197,8 @@ def get_projects():
             Project.owner_id == user_id,
             Project.manager_id == user_id
         )).distinct()
-    elif _is_project_admin(current_user):
-        # 管理员可以查看所有项目
+    elif _can_view_all_projects(current_user):
+        # 系统管理员可以查看所有项目
         query = db.session.query(Project).options(
             joinedload(Project.members).joinedload(ProjectMember.user)
         )
@@ -346,13 +354,16 @@ def get_project(project_id):
     if not project:
         return jsonify({'error': '项目不存在'}), 404
     
-    # 检查权限：管理员可以查看所有项目，普通用户只能查看自己参与的项目
-    if not _is_project_admin(current_user):
-        member = db.session.query(ProjectMember).filter_by(
-            project_id=project_id,
-            user_id=current_user_id
-        ).first()
-        if not member:
+    # 检查权限：系统管理员可以查看所有项目，其他用户只能查看自己参与/负责的项目
+    if not _can_view_all_projects(current_user):
+        is_related = (
+            int(current_user_id) in (project.owner_id, project.manager_id)
+            or db.session.query(ProjectMember).filter_by(
+                project_id=project_id,
+                user_id=current_user_id
+            ).first() is not None
+        )
+        if not is_related:
             return jsonify({'error': '无权查看此项目'}), 403
     
     # 获取项目成员信息

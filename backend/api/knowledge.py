@@ -164,13 +164,9 @@ def check_admin():
         user = User.query.get(current_user_id)
         if not user:
             return False
-        # 仅系统管理员或管理员职位全域放行；部门经理权限由 position.permissions 控制
-        if user.is_super_admin:
-            return True
-        position_info = user.get_position_info()
-        if position_info and position_info.is_admin:
-            return True
-        return False
+        # 平台管理员（users 表 is_super_admin / is_admin）全域放行；
+        # 职位只提供权限码与数据范围，不再产生身份短路
+        return user.is_system_admin()
     except Exception:
         return False
 

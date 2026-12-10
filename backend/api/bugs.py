@@ -42,6 +42,17 @@ from utils.permission_unified import (
 )
 
 
+def _is_comment_admin(user):
+    """评论管理权限：仅超级管理员或 is_admin 标记。
+
+    与前端评论按钮保持一致，管理员职位（Position.is_admin，如部门经理）
+    不再自动拥有管理他人评论的权限。
+    """
+    if not user:
+        return False
+    return bool(getattr(user, 'is_super_admin', False) or getattr(user, 'is_admin', False))
+
+
 def require_bug_permission(perm_code):
     """缺陷子路由权限校验装饰器（统一使用 permission_unified.check_perm + JWT 校验）。"""
     def decorator(f):
@@ -237,6 +248,66 @@ def get_audit_log_model():
     return AuditLog
 
 
+SEVERITY_LABELS = {
+    'trivial': '轻微',
+    'minor': '次要',
+    'major': '较严重',
+    'low': '低',
+    'medium': '中',
+    'high': '高',
+    'critical': '严重',
+    'blocker': '阻塞',
+}
+
+PRIORITY_LABELS = {
+    'low': '低',
+    'medium': '中',
+    'high': '高',
+    'critical': '紧急',
+}
+
+
+def _enum_label(value, labels):
+    """把枚举/字符串值转成中文标签，未知值原样返回。"""
+    key = value.value if hasattr(value, 'value') else value
+    key = str(key or '').strip().lower()
+    return labels.get(key, key or '-')
+
+
+def notify_bug_assigned(bug, assignee_id, actor_name):
+    """向缺陷解决者发送「已分配给你」的站内通知。
+
+    内容包含项目、严重程度、优先级、期限，便于解决者直接判断处理顺序；
+    失败只记日志，不影响分配主流程。
+    """
+    if not assignee_id:
+        return None
+    try:
+        project = getattr(bug, 'project', None)
+        project_name = project.name if project else '未知项目'
+        lines = [
+            f'{actor_name} 将缺陷 #{bug.id}「{bug.title}」分配给你处理。',
+            '',
+            f'项目: {project_name}',
+            f'严重程度: {_enum_label(bug.severity, SEVERITY_LABELS)}',
+            f'优先级: {_enum_label(bug.priority, PRIORITY_LABELS)}',
+        ]
+        if bug.deadline:
+            lines.append(f'期限: {bug.deadline.strftime("%Y-%m-%d %H:%M")}')
+        lines.append('')
+        lines.append('请前往「我的待办」或缺陷详情开始处理。')
+        return get_create_notification()(
+            user_id=int(assignee_id),
+            notification_type='bug_assigned',
+            title=f'缺陷已分配给你: #{bug.id} {bug.title}',
+            content='\n'.join(lines),
+            related_bug_id=bug.id,
+        )
+    except Exception as notify_error:
+        logging.getLogger(__name__).warning(f'发送缺陷分配通知失败，已跳过: {notify_error}')
+        return None
+
+
 def record_status_change(bug, old_status, new_status, current_user_id, current_user=None, data=None):
     """记录状态变更审计并发送站内通知；失败不影响主流程。"""
     logger = logging.getLogger(__name__)
@@ -274,6 +345,10 @@ def record_status_change(bug, old_status, new_status, current_user_id, current_u
     label = get_status_label(new_status)
     for recipient_id in sorted(set(int(value) for value in recipients if value)):
         if recipient_id == int(current_user_id):
+            continue
+        # 分配类流转使用专门的「已分配给你」通知，明确责任人并带上缺陷关键信息
+        if new_status == 'assigned':
+            notify_bug_assigned(bug, recipient_id, actor_name)
             continue
         try:
             get_create_notification()(
@@ -373,8 +448,15 @@ def get_bugs():
     sort = request.args.get('sort', 'created_at')
     order = request.args.get('order', 'desc')
     filter_type = request.args.get('filter_type')
-    
+
     query = Bug.query
+
+    # 行级数据范围：按 bug:view 的 scope 收窄到可见项目（SELF/ASSIGNED 再按归属列）
+    from utils.scope import apply_project_scope
+    query = apply_project_scope(
+        query, Bug.project_id, current_user, 'bug:view',
+        own_cols=(Bug.reported_by, Bug.assigned_to)
+    )
     
     if filter_type == 'my_handling':
         if user_role in ['tester', 'test_engineer']:
@@ -933,7 +1015,7 @@ def update_bug_comment(bug_id, comment_id):
 
     current_user_id = int(get_jwt_identity())
     current_user = User.query.get(current_user_id)
-    if comment.created_by != current_user_id and not _is_system_admin(current_user):
+    if comment.created_by != current_user_id and not _is_comment_admin(current_user):
         return jsonify({'success': False, 'message': '只能编辑自己的评论', 'data': None}), 403
 
     data = request.get_json() or {}
@@ -981,7 +1063,7 @@ def delete_bug_comment(bug_id, comment_id):
 
     current_user_id = int(get_jwt_identity())
     current_user = User.query.get(current_user_id)
-    if comment.created_by != current_user_id and not _is_system_admin(current_user):
+    if comment.created_by != current_user_id and not _is_comment_admin(current_user):
         return jsonify({'success': False, 'message': '只能删除自己的评论', 'data': None}), 403
 
     db = get_db()
@@ -1004,9 +1086,15 @@ def get_bug_by_id(bug_id):
     User, Project, ProjectMember, BugStatus, Severity, Priority, Bug, Comment, Attachment, Activity, send_mention_notifications = get_models()
     
     bug = Bug.query.get(bug_id)
-    
+
     if not bug:
         return jsonify({'success': False, 'message': '缺陷不存在', 'data': None}), 404
+
+    from utils.scope import can_access_record
+    current_user = User.query.get(get_jwt_identity())
+    if not can_access_record(current_user, 'bug:view', bug.project_id,
+                             owner_ids=(bug.reported_by, bug.assigned_to)):
+        return jsonify({'success': False, 'message': '无权查看此缺陷', 'data': None}), 403
     
     bug_dict = bug.to_dict()
     
@@ -1081,14 +1169,20 @@ def update_bug(bug_id):
         return jsonify({'success': False, 'message': '缺陷不存在', 'data': None}), 404
     
     current_user = User.query.get(current_user_id)
-    if current_user.role not in ['admin', 'manager']:
-        member = ProjectMember.query.filter_by(
-            project_id=bug.project_id,
-            user_id=current_user_id
-        ).first()
-        is_reporter = bool(bug.reported_by) and int(bug.reported_by) == int(current_user_id)
-        if not member and not is_reporter:
-            return jsonify({'success': False, 'message': '无权更新此缺陷', 'data': None}), 403
+    # 数据范围统一由 scope 判定（ALL / DEPT / PROJECT / ASSIGNED），不再用 role 名兜底
+    from utils.scope import can_access_record
+    if not can_access_record(current_user, 'bug:edit', bug.project_id,
+                             owner_ids=(bug.reported_by, bug.assigned_to)):
+        return jsonify({'success': False, 'message': '无权更新此缺陷', 'data': None}), 403
+
+    # 指派类字段单独收权：有 bug:edit 不等于能改派他人
+    if {'assigned_to', 'resolved_by', 'verifier_id'} & set(data.keys()):
+        if not _check_perm(current_user, 'bug:assign'):
+            return jsonify({
+                'success': False,
+                'message': '无权修改负责人/解决人/验证人（需要 bug:assign）',
+                'data': None
+            }), 403
 
     if data.get('status') and normalize_status(data['status']) != normalize_status(bug.status):
         return jsonify({
@@ -1389,15 +1483,13 @@ def update_bug_status(bug_id):
     current_user = User.query.get(current_user_id)
     if not current_user:
         return jsonify({'success': False, 'message': '当前用户不存在', 'data': None}), 401
-    if not _is_system_admin(current_user):
-        member = ProjectMember.query.filter_by(
-            project_id=bug.project_id,
-            user_id=current_user_id
-        ).first()
-        is_resolver = bool(bug.resolved_by) and int(bug.resolved_by) == int(current_user_id)
-        is_reporter = bool(bug.reported_by) and int(bug.reported_by) == int(current_user_id)
-        if not member and not is_resolver and not is_reporter:
-            return jsonify({'success': False, 'message': '无权更新此缺陷状态', 'data': None}), 403
+
+    from utils.scope import can_access_record
+    # 具体状态流转权限由 @require_bug_status_permission 判定；这里只校验数据边界，
+    # 用 bug:view 的范围，避免误伤只有 bug:resolve / bug:reopen 的岗位
+    if not can_access_record(current_user, 'bug:view', bug.project_id,
+                             owner_ids=(bug.reported_by, bug.assigned_to, bug.resolved_by)):
+        return jsonify({'success': False, 'message': '无权更新此缺陷状态', 'data': None}), 403
 
     old_status = normalize_status(bug.status)
     new_status_value = normalize_status(data['status'])
@@ -1823,19 +1915,9 @@ def assign_bug(bug_id):
         db.session.add(activity)
         db.session.commit()
 
-        # 通知被分配人有新的缺陷待处理
+        # 通知被分配人（解决者）有新的缺陷待处理
         if assignee_id:
-            try:
-                create_notification = get_create_notification()
-                create_notification(
-                    user_id=assignee_id,
-                    notification_type='bug_assigned',
-                    title=f'缺陷已分配给你: {bug.title}',
-                    content=f'缺陷 #{bug_id} "{bug.title}" 已分配给你，请及时处理。',
-                    related_bug_id=bug_id
-                )
-            except Exception:
-                pass
+            notify_bug_assigned(bug, assignee_id, current_user.username)
 
         return jsonify({
             'success': True,
@@ -2040,6 +2122,12 @@ def delete_bug(bug_id):
     bug = Bug.query.get(bug_id)
     if not bug:
         return jsonify({'success': False, 'message': '缺陷不存在', 'data': None}), 404
+
+    from utils.scope import can_access_record
+    current_user = User.query.get(get_jwt_identity())
+    if not can_access_record(current_user, 'bug:delete', bug.project_id,
+                             owner_ids=(bug.reported_by, bug.assigned_to)):
+        return jsonify({'success': False, 'message': '无权删除此缺陷', 'data': None}), 403
     
     try:
         # 删除关联的评论

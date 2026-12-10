@@ -58,15 +58,13 @@ export const BATCH_REQUIRED_FIELDS = {
 }
 
 const FALLBACK_TRANSITIONS = {
+  // 新建/打开状态尚未指定解决者，只保留「分配处理」；
+  // 分配时选择解决者，分配后由解决者开始处理
   new: [
-    { to: 'assigned', label: '分配处理', type: 'primary' },
-    { to: 'in_progress', label: '开始处理', type: 'primary' },
-    { to: 'rejected', label: '拒绝', type: 'danger', required_fields: ['reject_reason'] }
+    { to: 'assigned', label: '分配处理', type: 'primary', required_fields: ['assigned_to'] }
   ],
   open: [
-    { to: 'assigned', label: '分配处理', type: 'primary' },
-    { to: 'in_progress', label: '开始处理', type: 'primary' },
-    { to: 'rejected', label: '拒绝', type: 'danger', required_fields: ['reject_reason'] }
+    { to: 'assigned', label: '分配处理', type: 'primary', required_fields: ['assigned_to'] }
   ],
   assigned: [
     { to: 'in_progress', label: '开始处理', type: 'primary' },

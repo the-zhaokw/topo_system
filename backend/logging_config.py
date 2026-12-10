@@ -86,8 +86,12 @@ class EnhancedLogger:
             log_path, maxBytes=max_bytes, backupCount=backup_count, encoding='utf-8'
         )
         
-        # 控制台处理器
+        # 控制台处理器：默认只输出 WARNING 及以上。
+        # 逐请求的 INFO 级追踪（API Call Start / Business Operation / 审计）只落文件，
+        # 需要排查时用 LOG_CONSOLE_LEVEL=INFO 临时打开。
         console_handler = logging.StreamHandler()
+        console_level_name = os.environ.get('LOG_CONSOLE_LEVEL', 'WARNING').upper()
+        console_handler.setLevel(getattr(logging, console_level_name, logging.WARNING))
         
         # 格式化器
         if name == 'requests':
@@ -116,7 +120,11 @@ class EnhancedLogger:
         
         logger.addHandler(file_handler)
         logger.addHandler(console_handler)
-        
+
+        # 不再向根记录器传播：根上还有 Flask/基本配置的处理器，
+        # 会以 "INFO:enhanced_app:..." 的格式把同一条日志再打一遍。
+        logger.propagate = False
+
         return logger
     
     def log_request(self, user_id=None, action=None, details=None, username=None, ip=None, method=None, path=None, status_code=None, duration=None, user_agent=None, current_user_id=None, **kwargs):

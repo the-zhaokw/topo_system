@@ -87,13 +87,36 @@
       </el-card>
       
       <!-- 状态流转对话框 -->
-      <el-dialog v-model="showTransitionDialog" title="状态变更" width="500px" class="custom-dialog">
+      <el-dialog v-model="showTransitionDialog" :title="transitionDialogTitle" width="500px" class="custom-dialog">
         <el-form label-width="100px">
           <el-form-item label="当前状态">
             <el-tag :type="getStatusType(bug.status)" effect="light">{{ getStatusText(bug.status) }}</el-tag>
           </el-form-item>
           <el-form-item label="目标状态">
             <el-tag :type="getStatusType(transitionForm.newStatus)" effect="light">{{ getStatusText(transitionForm.newStatus) }}</el-tag>
+          </el-form-item>
+          <el-form-item label="解决者" v-if="needResolver" required>
+            <el-select
+              v-model="transitionForm.assigned_to"
+              placeholder="请选择解决者"
+              filterable
+              clearable
+              :loading="candidateUsersLoading"
+              class="resolver-select"
+            >
+              <el-option
+                v-for="user in candidateUsers"
+                :key="user.id"
+                :label="formatCandidateUser(user)"
+                :value="user.id"
+              />
+            </el-select>
+            <div class="form-tip" v-if="!candidateUsersLoading && candidateUsers.length === 0">
+              暂无可选解决者，请检查用户列表
+            </div>
+            <div class="form-tip" v-else>
+              分配后该用户即为解决者，可开始处理此 Bug
+            </div>
           </el-form-item>
           <el-form-item label="修复说明" v-if="needResolution">
             <el-input
@@ -913,12 +936,45 @@ const allowedTransitions = ref([])
 const transitionsResolved = ref(false)
 const transitionForm = ref({
   newStatus: '',
+  assigned_to: null,
   resolution: '',
   reopen_reason: '',
   reject_reason: '',
   verification_notes: '',
   requiredFields: []
 })
+
+// 解决者候选用户列表（分配处理时使用）
+const candidateUsers = ref([])
+const candidateUsersLoading = ref(false)
+const candidateUsersLoaded = ref(false)
+
+const formatCandidateUser = (user) => {
+  if (!user) return ''
+  const extras = [user.position, user.department].filter(Boolean)
+  return extras.length ? `${user.username}（${extras.join(' · ')}）` : user.username
+}
+
+const fetchCandidateUsers = async () => {
+  if (candidateUsersLoaded.value || candidateUsersLoading.value) return
+  candidateUsersLoading.value = true
+  try {
+    let response = await apiService.users.getList({ per_page: 500 })
+    let list = Array.isArray(response?.users) ? response.users : []
+    if (response?.total && list.length < response.total) {
+      response = await apiService.users.getList({ per_page: response.total })
+      list = Array.isArray(response?.users) ? response.users : list
+    }
+    candidateUsers.value = list.filter(user => user.is_active !== false)
+    candidateUsersLoaded.value = true
+  } catch (error) {
+    console.error('获取候选解决者失败:', error)
+    candidateUsers.value = []
+    ElMessage.error('获取候选解决者失败')
+  } finally {
+    candidateUsersLoading.value = false
+  }
+}
 
 const fetchTransitions = async () => {
   if (!bugId.value || isNaN(Number(bugId.value))) return
@@ -938,6 +994,9 @@ const needResolution = computed(() => hasRequiredField('resolution'))
 const needReopenReason = computed(() => hasRequiredField('reopen_reason'))
 const needRejectReason = computed(() => hasRequiredField('reject_reason'))
 const needVerificationNotes = computed(() => hasRequiredField('verification_notes'))
+// 分配处理（含进行中/重新打开状态的重新分配）需要选择解决者
+const needResolver = computed(() => transitionForm.value.newStatus === 'assigned')
+const transitionDialogTitle = computed(() => (needResolver.value ? '分配处理' : '状态变更'))
 
 const bugId = computed(() => route.params.id)
 const currentUser = computed(() => userStore.currentUser)
@@ -1017,6 +1076,9 @@ const availableTransitions = computed(() => {
   })
 })
 
+// 当前用户是否可执行某个流转
+const canTransition = (to) => availableTransitions.value.some(transition => transition.to === to)
+
 // 工作流建议
 const workflowSuggestions = computed(() => {
   if (!bug.value?.id) return []
@@ -1033,11 +1095,11 @@ const workflowSuggestions = computed(() => {
   const isTester = position === '测试工程师'
   const isVerifier = bug.value?.verifier_id && user?.id && Number(bug.value.verifier_id) === Number(user.id)
 
-  if (status === 'new') {
+  if (status === 'new' || status === 'open') {
     suggestions.push({
       type: 'info',
       title: 'Bug 新建',
-      description: '此 Bug 已创建，等待处理。',
+      description: '此 Bug 已创建，尚未指定解决者，等待分配处理。',
       actions: []
     })
 
@@ -1050,12 +1112,12 @@ const workflowSuggestions = computed(() => {
       })
     }
 
-    if (isSuperAdmin || isManager || isDeveloper) {
+    if (canTransition('assigned')) {
       suggestions.push({
         type: 'recommended',
-        title: '开始处理 Bug',
-        description: '你可以开始处理此 Bug，将其状态变更为"进行中"。',
-        actions: [{ to: 'in_progress', label: '开始处理', btnType: 'primary' }]
+        title: '分配处理 Bug',
+        description: '请选择解决者并分配处理，分配后由解决者开始处理此 Bug。',
+        actions: [{ to: 'assigned', label: '分配处理', btnType: 'primary' }]
       })
     }
   }
@@ -1221,11 +1283,25 @@ const getCommentHtml = (comment) => {
   return escapeCommentHtml(comment.content).replace(/\r?\n/g, '<br>')
 }
 
+// 评论作者本人或系统管理员可编辑/删除，普通非作者（含部门经理）不展示操作入口
+// 注意：不能用 is_admin，后端该字段把「管理员职位」也算进来了，部门经理会误判为管理员
+const isSystemAdmin = (user) => {
+  if (user.is_super_admin) return true
+  if (user.is_system_admin !== undefined && user.is_system_admin !== null) {
+    return !!user.is_system_admin
+  }
+  // 兼容旧版本缓存里没有 is_system_admin 字段的情况
+  return user.role === 'admin'
+}
+
 const canEditComment = (comment) => {
   const user = currentUser.value
-  if (!user) return false
-  if (Number(comment.created_by) === Number(user.id)) return true
-  return !!(user.is_super_admin || user.is_admin || user.role === 'admin')
+  if (!user || !comment) return false
+  if (comment.created_by !== null && comment.created_by !== undefined &&
+      Number(comment.created_by) === Number(user.id)) {
+    return true
+  }
+  return isSystemAdmin(user)
 }
 
 const startEditComment = (comment) => {
@@ -1320,13 +1396,19 @@ const addComment = async () => {
 // 状态流转处理
 const handleStatusTransition = (transition) => {
   const matched = getFallbackTransitions(bug.value?.status).find(t => t.to === transition.to)
+  const isAssign = transition.to === 'assigned'
   transitionForm.value = {
     newStatus: transition.to,
+    // 重新分配时默认带出当前解决者，便于直接确认或改选
+    assigned_to: isAssign ? (bug.value?.resolved_by || bug.value?.assigned_to || null) : null,
     resolution: '',
     reopen_reason: '',
     reject_reason: '',
     verification_notes: '',
     requiredFields: transition.required_fields || matched?.required_fields || []
+  }
+  if (isAssign) {
+    fetchCandidateUsers()
   }
   showTransitionDialog.value = true
 }
@@ -1339,7 +1421,12 @@ const confirmTransition = async () => {
     reject_reason: '请填写拒绝原因',
     verification_notes: '请填写验证说明'
   }
+  if (needResolver.value && !transitionForm.value.assigned_to) {
+    ElMessage.warning('请选择解决者')
+    return
+  }
   for (const field of transitionForm.value.requiredFields) {
+    if (field === 'assigned_to') continue
     if (!String(transitionForm.value[field] || '').trim()) {
       ElMessage.warning(requiredMessages[field] || '请填写必填项')
       return
@@ -1351,6 +1438,11 @@ const confirmTransition = async () => {
     const requestData = {
       status: transitionForm.value.newStatus
     }
+    if (needResolver.value) {
+      // assigned_to 用于「分配给」，resolved_by 用于登记「解决者」，保持基本信息一致
+      requestData.assigned_to = transitionForm.value.assigned_to
+      requestData.resolved_by = transitionForm.value.assigned_to
+    }
     ;['resolution', 'reopen_reason', 'reject_reason', 'verification_notes'].forEach(field => {
       if (transitionForm.value[field]) {
         requestData[field] = transitionForm.value[field]
@@ -1359,7 +1451,12 @@ const confirmTransition = async () => {
     await apiService.bugs.transitionBug(bugId.value, requestData)
 
     // 响应拦截器已剥离外层 data，固定提示避免出现 undefined
-    ElMessage.success('状态变更成功')
+    if (needResolver.value) {
+      const resolver = candidateUsers.value.find(user => user.id === transitionForm.value.assigned_to)
+      ElMessage.success(`已分配处理给 ${resolver ? resolver.username : '所选解决者'}`)
+    } else {
+      ElMessage.success('状态变更成功')
+    }
     showTransitionDialog.value = false
     await fetchBugDetail() // 重新获取所有数据，包括活动记录
   } catch (error) {
@@ -2164,6 +2261,18 @@ watch(bugId, (newId, oldId) => {
 /* 状态流转按钮 */
 .transition-buttons {
   margin-right: 8px;
+}
+
+/* 分配处理：解决者选择 */
+.resolver-select {
+  width: 100%;
+}
+
+.form-tip {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--el-text-color-secondary, #909399);
 }
 
 .btn-transition {

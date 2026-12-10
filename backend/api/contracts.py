@@ -145,6 +145,16 @@ class ContractListResource(Resource):
         keyword = request.args.get('keyword')
             
         query = db.session.query(Contract)
+
+        # 行级数据范围：按 contract:view 的 scope 收窄（项目合同按项目，框架合同按创建人）
+        from flask_jwt_extended import get_jwt_identity
+        from enhanced_app import User
+        from utils.scope import apply_project_scope
+        current_user = User.query.get(get_jwt_identity())
+        query = apply_project_scope(
+            query, Contract.project_id, current_user, 'contract:view',
+            own_cols=(Contract.created_by, Contract.project_manager_id)
+        )
             
         if status:
             query = query.filter(Contract.status == status)

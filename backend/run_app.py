@@ -6,6 +6,10 @@
 import sqlite3
 import os
 import logging
+import warnings
+
+# 第三方依赖版本提示（requests 对 urllib3/chardet 的兼容性告警）与启动无关，静默处理
+warnings.filterwarnings('ignore', message=r'.*doesn.t match a supported version.*')
 
 # 默认 API-only：前端由 Vite(3333) 提供；需要 5000 同时托管前端时设 SERVE_FRONTEND=1
 os.environ.setdefault('SERVE_FRONTEND', '0')
@@ -14,6 +18,18 @@ logging.getLogger('werkzeug').setLevel(logging.ERROR)
 
 from enhanced_app import app, db, init_db, register_api_blueprints, init_extensions
 from restful_api import api_bp
+
+
+def quiet_root_logger():
+    """把根记录器上处理器的最低级别抬到 WARNING。
+
+    日志系统的记录器都已 propagate=False，但第三方库（Flask 默认 handler、
+    若干 C 扩展）仍会把 INFO 逐条打到控制台，这里统一收口。
+    """
+    for handler in logging.getLogger().handlers:
+        if handler.level < logging.WARNING:
+            handler.setLevel(logging.WARNING)
+
 
 def ensure_columns():
     """确保数据库有新增的列 - 完善的迁移脚本，检查所有模型字段"""
@@ -375,7 +391,6 @@ def ensure_columns():
     
     conn.commit()
     conn.close()
-    print("数据库列检查完成")
 
 if __name__ == '__main__':
     ensure_columns()
@@ -390,17 +405,16 @@ if __name__ == '__main__':
     # 初始化数据库
     with app.app_context():
         init_db()
-    
+
+    quiet_root_logger()
+
     # 初始化 WebSocket
     try:
         from websocket_notifications import init_socketio
         socketio = init_socketio(app)
-        print("WebSocket 服务已启动")
-        print(" * Running on http://127.0.0.1:5000")
-        print(" * Running on http://172.18.36.249:5000")
+        print("后端启动成功: http://127.0.0.1:5000  (API-only，前端另起 Vite:3333)")
         socketio.run(app, debug=False, host='0.0.0.0', port=5000, use_reloader=False, allow_unsafe_werkzeug=True)
     except ImportError as e:
         print(f"WebSocket 模块未安装 ({e})，使用标准 Flask 服务器")
-        print(" * Running on http://127.0.0.1:5000")
-        print(" * Running on http://172.18.36.249:5000")
+        print("后端启动成功: http://127.0.0.1:5000")
         app.run(debug=False, host='0.0.0.0', port=5000, use_reloader=False)
