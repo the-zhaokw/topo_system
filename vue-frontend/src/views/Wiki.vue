@@ -186,7 +186,7 @@
         <el-form-item label="正文">
           <div class="wiki-editor-actions">
             <el-button size="small" :icon="Link" @click="openInternalLink">插入 WIKI 内链</el-button>
-            <span class="wiki-editor-tip">输入页面名或选中文字，自动识别目标页面并插入链接</span>
+            <span class="wiki-editor-tip">默认链接到当前页面，输入其他页面名可自动切换目标</span>
           </div>
           <RichTextEditor ref="editorRef" v-model="editForm.content" placeholder="在此编辑文档内容..." :rows="14" />
         </el-form-item>
@@ -212,7 +212,7 @@
           </div>
           <div v-else class="wiki-auto-match-empty">
             <el-icon><InfoFilled /></el-icon>
-            <span>{{ linkForm.text ? '未找到匹配的 WIKI 页面，请修改文字后重试' : '输入文字后将自动识别目标页面' }}</span>
+            <span>未找到匹配的 WIKI 页面</span>
           </div>
         </el-form-item>
       </el-form>
@@ -436,14 +436,19 @@ function autoMatchPage(text) {
   return hit || null
 }
 
-// 实时识别结果（随显示文字输入自动更新，无需手动选择）
-const autoMatchedPage = computed(() => autoMatchPage(linkForm.value.text))
+// 当前正在编辑的页面 —— 作为内链的默认目标
+const editingPage = computed(() => pages.value.find(p => p.slug === editForm.value.slug) || null)
 
-// 捕获编辑器中用户选中的文字，作为内链显示文字
+// 目标页面：输入文字能匹配到就用匹配的，否则默认当前正在编辑的页面
+const autoMatchedPage = computed(() => autoMatchPage(linkForm.value.text) || editingPage.value)
+
 function openInternalLink() {
   const selection = window.getSelection()
   const selected = selection && selection.toString().trim()
-  linkForm.value = { text: selected || '', slug: '' }
+  const current = editingPage.value
+  const currentName = current ? (current.display || current.title) : (editForm.value.title || HOME)
+  // 默认显示文字与链接目标均为当前编辑页面，无需任何手动选择
+  linkForm.value = { text: selected || currentName }
   linkDialogVisible.value = true
 }
 
