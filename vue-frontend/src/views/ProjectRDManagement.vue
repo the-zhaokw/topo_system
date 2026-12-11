@@ -1221,7 +1221,7 @@ async function onDetailDelete(item) {
 /* 页面头部 */
 .page-header {
   position: relative;
-  padding: 20px 24px 18px;
+  padding: 12px 15px;
   background: var(--glass-bg);
   backdrop-filter: blur(20px) saturate(180%);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
@@ -1237,19 +1237,19 @@ async function onDetailDelete(item) {
 .gradient-orb {
   position: absolute;
   border-radius: 50%;
-  filter: blur(60px);
+  filter: blur(45px);
   opacity: 0.4;
 }
 .orb-1 {
-  width: 240px;
-  height: 240px;
+  width: 150px;
+  height: 150px;
   background: var(--gradient-1);
-  top: -100px;
+  top: -38px;
   left: -60px;
 }
 .orb-2 {
-  width: 200px;
-  height: 200px;
+  width: 112px;
+  height: 112px;
   background: var(--gradient-2);
   top: -80px;
   right: 5%;
@@ -1266,12 +1266,12 @@ async function onDetailDelete(item) {
 .header-title {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 9px;
 }
 .title-icon-wrapper {
-  width: 48px;
-  height: 48px;
-  border-radius: 12px;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-md);
   background: var(--gradient-1);
   display: flex;
   align-items: center;
@@ -1280,7 +1280,7 @@ async function onDetailDelete(item) {
 }
 .title-icon {
   color: #ffffff;
-  font-size: 26px;
+  font-size: 18px;
 }
 .title-svg-icon {
   width: 30px;
@@ -1313,7 +1313,7 @@ async function onDetailDelete(item) {
 }
 .title-text h1 {
   margin: 0;
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 600;
   color: var(--text-primary);
 }
@@ -1325,7 +1325,7 @@ async function onDetailDelete(item) {
 .header-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 .project-selector {
   width: 220px;
@@ -1977,20 +1977,20 @@ async function onDetailDelete(item) {
 .stat-card {
   background: linear-gradient(135deg, rgba(14, 165, 233, 0.06) 0%, rgba(99, 102, 241, 0.06) 100%);
   border: 1px solid rgba(14, 165, 233, 0.15);
-  border-radius: 10px;
-  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  padding: 11px;
 }
 .stat-card.is-warn {
   background: linear-gradient(135deg, rgba(239, 68, 68, 0.08) 0%, rgba(220, 38, 38, 0.08) 100%);
   border-color: rgba(239, 68, 68, 0.3);
 }
 .stat-label {
-  font-size: 11px;
+  font-size: 10px;
   color: #64748b;
   margin-bottom: 4px;
 }
 .stat-value {
-  font-size: 22px;
+  font-size: 18px;
   font-weight: 700;
   color: #0ea5e9;
 }
@@ -2156,5 +2156,16 @@ async function onDetailDelete(item) {
   font-size: 10px;
   color: #94a3b8;
   white-space: nowrap;
+}
+
+/* 头部按钮尺寸（全系统统一） */
+.page-header :deep(.el-button) {
+  height: 24px;
+  padding: 0 9px;
+  font-size: 10px;
+}
+
+.page-header :deep(.el-button .el-icon) {
+  font-size: 12px;
 }
 </style>

@@ -1227,19 +1227,19 @@ const getActionText = (action) => {
 }
 
 .orb-1 {
-  width: 600px;
-  height: 600px;
+  width: 150px;
+  height: 150px;
   background: linear-gradient(135deg, rgba(56, 189, 248, 0.3) 0%, rgba(14, 165, 233, 0.2) 100%);
-  top: -200px;
+  top: -38px;
   right: -100px;
   animation-delay: 0s;
 }
 
 .orb-2 {
-  width: 400px;
-  height: 400px;
+  width: 112px;
+  height: 112px;
   background: linear-gradient(135deg, rgba(34, 197, 94, 0.2) 0%, rgba(14, 165, 233, 0.15) 100%);
-  bottom: 10%;
+  bottom: -22px;
   left: -100px;
   animation-delay: -5s;
 }
@@ -1260,10 +1260,10 @@ const getActionText = (action) => {
 
 /* 头部样式 */
 .dashboard-header {
-  margin-bottom: 24px;
-  padding: 28px 32px;
+  margin-bottom: 9px;
+  padding: 12px 15px;
   background: linear-gradient(135deg, #bae6fd 0%, #7dd3fc 50%, #38bdf8 100%);
-  border-radius: 20px;
+  border-radius: var(--radius-lg);
   color: #0c4a6e;
   position: relative;
   overflow: hidden;
@@ -1301,16 +1301,16 @@ const getActionText = (action) => {
 .header-content {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 9px;
   position: relative;
   z-index: 1;
 }
 
 .header-icon {
-  width: 64px;
-  height: 64px;
+  width: 36px;
+  height: 36px;
   background: linear-gradient(135deg, #0ea5e9 0%, #0369a1 100%);
-  border-radius: 18px;
+  border-radius: var(--radius-md);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1320,13 +1320,13 @@ const getActionText = (action) => {
 }
 
 .header-icon .el-icon {
-  font-size: 32px;
+  font-size: 18px;
   color: #ffffff;
 }
 
 .header-text h2 {
-  margin: 0 0 6px 0;
-  font-size: 28px;
+  margin: 0 0 3px 0;
+  font-size: 18px;
   font-weight: 800;
   letter-spacing: -0.02em;
   color: #0c4a6e;
@@ -1335,7 +1335,7 @@ const getActionText = (action) => {
 
 .header-text p {
   margin: 0;
-  font-size: 14px;
+  font-size: 10px;
   color: #075985;
   opacity: 0.85;
   font-weight: 500;
@@ -1344,7 +1344,7 @@ const getActionText = (action) => {
 .header-stats {
   display: flex;
   align-items: center;
-  gap: 24px;
+  gap: 12px;
   position: relative;
   z-index: 1;
 }
@@ -1357,14 +1357,14 @@ const getActionText = (action) => {
 }
 
 .header-stat-value {
-  font-size: 28px;
+  font-size: 18px;
   font-weight: 800;
   color: #0c4a6e;
   -webkit-text-fill-color: #0c4a6e;
 }
 
 .header-stat-label {
-  font-size: 12px;
+  font-size: 10px;
   color: #075985;
   opacity: 0.8;
   font-weight: 500;
@@ -2032,9 +2032,9 @@ const getActionText = (action) => {
 }
 
 .stat-icon-wrapper {
-  width: 48px;
-  height: 48px;
-  border-radius: 14px;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-md);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2403,8 +2403,8 @@ const getActionText = (action) => {
   }
 
   .stat-icon-wrapper {
-    width: 40px;
-    height: 40px;
+    width: 32px;
+    height: 32px;
   }
 
   .stat-icon-wrapper .el-icon {
@@ -2455,5 +2455,16 @@ const getActionText = (action) => {
   .header-stats {
     flex-wrap: wrap;
   }
+}
+
+/* 头部按钮尺寸（全系统统一） */
+.page-header :deep(.el-button) {
+  height: 24px;
+  padding: 0 9px;
+  font-size: 10px;
+}
+
+.page-header :deep(.el-button .el-icon) {
+  font-size: 12px;
 }
 </style>

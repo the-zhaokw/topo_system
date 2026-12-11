@@ -2048,10 +2048,10 @@ watch(bugId, (newId, oldId) => {
 /* 页面头部 - 玻璃拟态风格 */
 .page-header {
   position: relative;
-  margin-bottom: 16px;
-  padding: 16px 24px;
+  margin-bottom: 9px;
+  padding: 12px 15px;
   background: linear-gradient(135deg, #7dd3fc 0%, #38bdf8 100%);
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
   box-shadow: 0 14px 32px -14px rgba(56, 189, 248, 0.45);
 }
@@ -2093,24 +2093,24 @@ watch(bugId, (newId, oldId) => {
 .gradient-orb {
   position: absolute;
   border-radius: 50%;
-  filter: blur(60px);
+  filter: blur(45px);
   opacity: 0.3;
 }
 
 .orb-1 {
-  width: 200px;
-  height: 200px;
+  width: 150px;
+  height: 150px;
   background: #f093fb;
-  top: -50px;
+  top: -38px;
   right: 10%;
   animation: float 6s ease-in-out infinite;
 }
 
 .orb-2 {
-  width: 150px;
-  height: 150px;
+  width: 112px;
+  height: 112px;
   background: #4facfe;
-  bottom: -30px;
+  bottom: -22px;
   right: 30%;
   animation: float 8s ease-in-out infinite reverse;
 }
@@ -3233,9 +3233,9 @@ watch(bugId, (newId, oldId) => {
   }
 
   .page-header {
-    padding: 20px;
-    margin-bottom: 16px;
-    border-radius: 16px;
+    padding: 12px 15px;
+    margin-bottom: 9px;
+    border-radius: var(--radius-lg);
   }
 
   .header-content {
@@ -3491,7 +3491,7 @@ watch(bugId, (newId, oldId) => {
 
 @media screen and (max-width: 480px) {
   .page-header {
-    padding: 16px;
+    padding: 12px 15px;
   }
 
   .title-section h1 {
@@ -3561,5 +3561,16 @@ watch(bugId, (newId, oldId) => {
   .field-change-row {
     font-size: 12px;
   }
+}
+
+/* 头部按钮尺寸（全系统统一） */
+.page-header :deep(.el-button) {
+  height: 24px;
+  padding: 0 9px;
+  font-size: 10px;
+}
+
+.page-header :deep(.el-button .el-icon) {
+  font-size: 12px;
 }
 </style>

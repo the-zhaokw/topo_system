@@ -1250,8 +1250,8 @@ onMounted(() => {
 /* 页面头部样式 */
 .page-header {
   position: relative;
-  margin-bottom: 24px;
-  padding: 24px;
+  margin-bottom: 9px;
+  padding: 12px 15px;
   background: linear-gradient(135deg, var(--danger-500) 0%, var(--warning-600) 100%);
   border-radius: var(--radius-lg);
   overflow: hidden;
@@ -1270,24 +1270,24 @@ onMounted(() => {
 .gradient-orb {
   position: absolute;
   border-radius: 50%;
-  filter: blur(60px);
+  filter: blur(45px);
   opacity: 0.4;
 }
 
 .orb-1 {
-  width: 200px;
-  height: 200px;
+  width: 150px;
+  height: 150px;
   background: var(--accent-400);
-  top: -50px;
+  top: -38px;
   right: 10%;
   animation: float 6s ease-in-out infinite;
 }
 
 .orb-2 {
-  width: 150px;
-  height: 150px;
+  width: 112px;
+  height: 112px;
   background: var(--success-400);
-  bottom: -30px;
+  bottom: -22px;
   right: 30%;
   animation: float 8s ease-in-out infinite reverse;
 }
@@ -1303,12 +1303,12 @@ onMounted(() => {
 .header-title {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 9px;
 }
 
 .title-icon-wrapper {
-  width: 56px;
-  height: 56px;
+  width: 36px;
+  height: 36px;
   background: rgba(255, 255, 255, 0.2);
   backdrop-filter: blur(10px);
   border-radius: var(--radius-md);
@@ -1318,26 +1318,26 @@ onMounted(() => {
 }
 
 .title-icon {
-  font-size: 28px;
+  font-size: 18px;
   color: white;
 }
 
 .title-text h1 {
   margin: 0;
   color: white;
-  font-size: 28px;
+  font-size: 18px;
   font-weight: 700;
 }
 
 .subtitle {
   margin: 4px 0 0 0;
   color: rgba(255, 255, 255, 0.8);
-  font-size: 14px;
+  font-size: 10px;
 }
 
 .header-actions {
   display: flex;
-  gap: 12px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
@@ -1384,13 +1384,13 @@ onMounted(() => {
   position: relative;
   background: var(--bg-elevated);
   border-radius: var(--radius-lg);
-  padding: 20px;
+  padding: 11px;
   box-shadow: var(--shadow-sm);
   transition: all var(--transition-normal);
   overflow: hidden;
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 9px;
   cursor: pointer;
 }
 
@@ -1436,13 +1436,13 @@ onMounted(() => {
 }
 
 .stat-icon-wrapper {
-  width: 48px;
-  height: 48px;
+  width: 32px;
+  height: 32px;
   border-radius: var(--radius-md);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 24px;
+  font-size: 15px;
   transition: all var(--transition-normal);
   background: rgba(255, 255, 255, 0.2);
   color: white;
@@ -1457,14 +1457,14 @@ onMounted(() => {
 }
 
 .stat-value {
-  font-size: 28px;
+  font-size: 18px;
   font-weight: 700;
   line-height: 1.2;
   color: white;
 }
 
 .stat-label {
-  font-size: 13px;
+  font-size: 10px;
   color: rgba(255, 255, 255, 0.9);
   font-weight: 500;
   margin-top: 4px;
@@ -1673,7 +1673,7 @@ onMounted(() => {
 /* 响应式适配 */
 @media (max-width: 768px) {
   .page-header {
-    padding: 16px;
+    padding: 12px 15px;
   }
 
   .header-content {
@@ -1683,7 +1683,7 @@ onMounted(() => {
   }
 
   .title-text h1 {
-    font-size: 20px;
+    font-size: 18px;
   }
 
   .header-actions {
@@ -1696,11 +1696,11 @@ onMounted(() => {
   }
 
   .stat-card {
-    padding: 16px;
+    padding: 11px;
   }
 
   .stat-value {
-    font-size: 22px;
+    font-size: 18px;
   }
 
   .batch-toolbar-content {
@@ -1720,12 +1720,12 @@ onMounted(() => {
 
 @media screen and (max-width: 480px) {
   .title-icon-wrapper {
-    width: 44px;
-    height: 44px;
+    width: 36px;
+    height: 36px;
   }
 
   .title-icon {
-    font-size: 22px;
+    font-size: 18px;
   }
 
   .title-text h1 {
@@ -1733,21 +1733,32 @@ onMounted(() => {
   }
 
   .subtitle {
-    font-size: 12px;
+    font-size: 10px;
   }
 
   .stat-icon-wrapper {
-    width: 40px;
-    height: 40px;
-    font-size: 20px;
+    width: 32px;
+    height: 32px;
+    font-size: 15px;
   }
 
   .stat-value {
-    font-size: 20px;
+    font-size: 18px;
   }
 
   .stat-label {
-    font-size: 12px;
+    font-size: 10px;
   }
+}
+
+/* 头部按钮尺寸（全系统统一） */
+.page-header :deep(.el-button) {
+  height: 24px;
+  padding: 0 9px;
+  font-size: 10px;
+}
+
+.page-header :deep(.el-button .el-icon) {
+  font-size: 12px;
 }
 </style>

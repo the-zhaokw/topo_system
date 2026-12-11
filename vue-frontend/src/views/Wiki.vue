@@ -564,9 +564,9 @@ watch(() => route.params.slug, async () => {
 .page-header {
   position: relative;
   margin: 16px 0 14px;
-  padding: 16px 24px;
+  padding: 12px 15px;
   background: linear-gradient(135deg, #7dd3fc 0%, #38bdf8 100%);
-  border-radius: 20px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
   box-shadow: 0 20px 40px -10px rgba(56, 189, 248, 0.4);
 }
@@ -579,15 +579,15 @@ watch(() => route.params.slug, async () => {
 }
 .header-bg-decoration { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .gradient-orb { position: absolute; border-radius: 50%; filter: blur(60px); opacity: .3; }
-.orb-1 { width: 200px; height: 200px; background: #f093fb; top: -50px; right: 10%; animation: float 6s ease-in-out infinite; }
-.orb-2 { width: 150px; height: 150px; background: #4facfe; bottom: -30px; right: 30%; animation: float 8s ease-in-out infinite reverse; }
+.orb-1 { width: 150px; height: 200px; background: #f093fb; top: -50px; right: 10%; animation: float 6s ease-in-out infinite; }
+.orb-2 { width: 112px; height: 150px; background: #4facfe; bottom: -30px; right: 30%; animation: float 8s ease-in-out infinite reverse; }
 .header-content {
   position: relative; z-index: 1; display: flex; align-items: center;
   justify-content: space-between; gap: 16px; flex-wrap: wrap;
 }
 .header-title { display: flex; align-items: center; gap: 14px; }
 .title-icon-wrapper {
-  width: 52px; height: 52px; border-radius: 14px; display: flex;
+  width: 36px; height: 52px; border-radius: 14px; display: flex;
   align-items: center; justify-content: center; color: #fff;
   background: rgba(255,255,255,.2); backdrop-filter: blur(8px);
 }
@@ -598,21 +598,21 @@ watch(() => route.params.slug, async () => {
 .header-actions :deep(.btn-gradient) { background: #fff; color: #0284c7; border-color: #fff; font-weight: 600; }
 
 /* 统计卡片 */
-.stats-row { margin-bottom: 14px; }
+.stats-row { margin-bottom: 9px; }
 .stat-card {
   display: flex; align-items: center; gap: 14px; padding: 16px;
-  border-radius: 14px; background: #fff; box-shadow: 0 2px 12px rgba(15,60,110,.07);
+  border-radius: var(--radius-lg); background: #fff; box-shadow: 0 2px 12px rgba(15,60,110,.07);
 }
 .stat-icon-wrapper {
-  width: 46px; height: 46px; border-radius: 12px; display: flex;
+  width: 32px; height: 46px; border-radius: 12px; display: flex;
   align-items: center; justify-content: center; flex-shrink: 0;
 }
 .stat-card-primary .stat-icon-wrapper { background: #e0f2fe; color: #0284c7; }
 .stat-card-success .stat-icon-wrapper { background: #d1fae5; color: #059669; }
 .stat-card-glass .stat-icon-wrapper { background: #ede9fe; color: #7c3aed; }
 .stat-card-pending .stat-icon-wrapper { background: #fef3c7; color: #d97706; }
-.stat-value { font-size: 22px; font-weight: 700; color: #0f172a; }
-.stat-label { font-size: 12px; color: #64748b; margin-top: 2px; }
+.stat-value { font-size: 18px; font-weight: 700; color: #0f172a; }
+.stat-label { font-size: 10px; color: #64748b; margin-top: 2px; }
 
 /* 主体 */
 .wiki-body { display: flex; gap: 16px; align-items: flex-start; }
@@ -700,7 +700,18 @@ watch(() => route.params.slug, async () => {
   .wiki-sidebar { width: 100%; flex: none; position: static; max-height: 300px; }
   .wiki-content { max-height: none; }
   .wiki-content-card { padding: 18px; }
-  .page-header { padding: 16px; }
+  .page-header { padding: 12px 15px; }
   .title-text h1 { font-size: 18px; }
+}
+
+/* 头部按钮尺寸（全系统统一） */
+.page-header :deep(.el-button) {
+  height: 24px;
+  padding: 0 9px;
+  font-size: 10px;
+}
+
+.page-header :deep(.el-button .el-icon) {
+  font-size: 12px;
 }
 </style>

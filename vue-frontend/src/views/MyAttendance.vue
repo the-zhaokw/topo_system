@@ -744,9 +744,9 @@ onMounted(() => {
 /* 页面头部 */
 .page-header {
   margin: -16px -16px 24px -16px;
-  padding: 32px;
+  padding: 12px 15px;
   background: linear-gradient(135deg, #0c4a6e 0%, #0c4a6e 50%, #0c4a6e 100%);
-  border-radius: 0 0 24px 24px;
+  border-radius: var(--radius-lg);
   color: white;
   position: relative;
   overflow: hidden;
@@ -763,7 +763,7 @@ onMounted(() => {
 .gradient-orb {
   position: absolute;
   border-radius: 50%;
-  filter: blur(80px);
+  filter: blur(45px);
   opacity: 0.4;
 }
 
@@ -804,14 +804,14 @@ onMounted(() => {
 .header-title {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 9px;
 }
 
 .title-icon-wrapper {
-  width: 64px;
-  height: 64px;
+  width: 36px;
+  height: 36px;
   background: linear-gradient(135deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.05));
-  border-radius: 18px;
+  border-radius: var(--radius-md);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -827,7 +827,7 @@ onMounted(() => {
 
 .title-text h1 {
   margin: 0 0 6px 0;
-  font-size: 28px;
+  font-size: 18px;
   font-weight: 800;
   letter-spacing: -0.02em;
   background: linear-gradient(135deg, #ffffff 0%, #c7d2fe 100%);
@@ -893,15 +893,15 @@ onMounted(() => {
 
 .stat-card {
   position: relative;
-  padding: 24px 20px;
+  padding: 11px;
   background: rgba(255, 255, 255, 0.85);
   backdrop-filter: blur(20px);
-  border-radius: 20px;
+  border-radius: var(--radius-lg);
   border: 1px solid rgba(255, 255, 255, 0.6);
   box-shadow: 0 8px 32px rgba(31, 38, 135, 0.08);
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 9px;
   overflow: hidden;
   transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
 }
@@ -1700,9 +1700,9 @@ onMounted(() => {
 /* 响应式 */
 @media screen and (max-width: 768px) {
   .page-header {
-    padding: 20px 16px;
+    padding: 12px 15px;
     margin: -8px -8px 16px -8px;
-    border-radius: 0 0 16px 16px;
+    border-radius: var(--radius-lg);
   }
 
   .header-content {
@@ -1711,8 +1711,8 @@ onMounted(() => {
   }
 
   .title-icon-wrapper {
-    width: 52px;
-    height: 52px;
+    width: 36px;
+    height: 36px;
   }
 
   .title-icon-wrapper .title-icon {
@@ -1720,7 +1720,7 @@ onMounted(() => {
   }
 
   .title-text h1 {
-    font-size: 22px;
+    font-size: 18px;
   }
 
   .quick-grid {
@@ -1728,7 +1728,7 @@ onMounted(() => {
   }
 
   .stat-card {
-    padding: 18px 14px;
+    padding: 11px;
   }
 
   .stat-card .stat-icon-wrapper {
@@ -1743,5 +1743,16 @@ onMounted(() => {
   .stat-card .stat-value {
     font-size: 24px;
   }
+}
+
+/* 头部按钮尺寸（全系统统一） */
+.page-header :deep(.el-button) {
+  height: 24px;
+  padding: 0 9px;
+  font-size: 10px;
+}
+
+.page-header :deep(.el-button .el-icon) {
+  font-size: 12px;
 }
 </style>

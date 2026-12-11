@@ -682,10 +682,10 @@ onMounted(() => {
 /* 页面头部 - 玻璃拟态风格 */
 .page-header {
   position: relative;
-  margin-bottom: 24px;
-  padding: 28px 32px;
+  margin-bottom: 9px;
+  padding: 12px 15px;
   background: linear-gradient(135deg, #7dd3fc 0%, #38bdf8 100%);
-  border-radius: 20px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
   box-shadow: 0 20px 40px -10px rgba(56, 189, 248, 0.4);
 }
@@ -727,24 +727,24 @@ onMounted(() => {
 .gradient-orb {
   position: absolute;
   border-radius: 50%;
-  filter: blur(60px);
+  filter: blur(45px);
   opacity: 0.3;
 }
 
 .orb-1 {
-  width: 200px;
-  height: 200px;
+  width: 150px;
+  height: 150px;
   background: #f093fb;
-  top: -50px;
+  top: -38px;
   right: 10%;
   animation: float 6s ease-in-out infinite;
 }
 
 .orb-2 {
-  width: 150px;
-  height: 150px;
+  width: 112px;
+  height: 112px;
   background: #4facfe;
-  bottom: -30px;
+  bottom: -22px;
   right: 30%;
   animation: float 8s ease-in-out infinite reverse;
 }
@@ -760,15 +760,15 @@ onMounted(() => {
 .header-title {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 9px;
 }
 
 .title-icon-wrapper {
-  width: 64px;
-  height: 64px;
+  width: 36px;
+  height: 36px;
   background: rgba(255, 255, 255, 0.2);
   backdrop-filter: blur(10px);
-  border-radius: 18px;
+  border-radius: var(--radius-md);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -777,14 +777,14 @@ onMounted(() => {
 }
 
 .title-icon {
-  font-size: 32px;
+  font-size: 18px;
   color: white;
 }
 
 .title-text h1 {
   margin: 0 0 6px 0;
   color: white;
-  font-size: 28px;
+  font-size: 18px;
   font-weight: 800;
   letter-spacing: -0.5px;
 }
@@ -792,7 +792,7 @@ onMounted(() => {
 .subtitle {
   margin: 0;
   color: rgba(255, 255, 255, 0.9);
-  font-size: 14px;
+  font-size: 10px;
   font-weight: 400;
 }
 
@@ -1366,31 +1366,31 @@ onMounted(() => {
 /* 移动端适配 */
 @media screen and (max-width: 768px) {
   .page-header {
-    padding: 20px;
-    margin-bottom: 20px;
-    border-radius: 16px;
+    padding: 12px 15px;
+    margin-bottom: 9px;
+    border-radius: var(--radius-lg);
   }
 
   .header-title {
-    gap: 14px;
+    gap: 9px;
   }
 
   .title-icon-wrapper {
-    width: 48px;
-    height: 48px;
-    border-radius: 14px;
+    width: 36px;
+    height: 36px;
+    border-radius: var(--radius-md);
   }
 
   .title-icon {
-    font-size: 24px;
+    font-size: 18px;
   }
 
   .title-text h1 {
-    font-size: 22px;
+    font-size: 18px;
   }
 
   .subtitle {
-    font-size: 13px;
+    font-size: 10px;
   }
 
   .settings-tabs :deep(.el-tabs__nav-wrap) {
@@ -1465,11 +1465,11 @@ onMounted(() => {
 
 @media screen and (max-width: 480px) {
   .page-header {
-    padding: 16px;
+    padding: 12px 15px;
   }
 
   .title-text h1 {
-    font-size: 20px;
+    font-size: 18px;
   }
 
   .time-value {
@@ -1481,5 +1481,16 @@ onMounted(() => {
     width: 100%;
     justify-content: center;
   }
+}
+
+/* 头部按钮尺寸（全系统统一） */
+.page-header :deep(.el-button) {
+  height: 24px;
+  padding: 0 9px;
+  font-size: 10px;
+}
+
+.page-header :deep(.el-button .el-icon) {
+  font-size: 12px;
 }
 </style>

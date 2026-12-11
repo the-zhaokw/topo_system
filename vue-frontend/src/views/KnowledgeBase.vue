@@ -807,10 +807,10 @@ onMounted(() => {
 /* 页面头部 - 玻璃拟态风格 */
 .page-header {
   position: relative;
-  margin-bottom: 14px;
-  padding: 16px 24px;
+  margin-bottom: 9px;
+  padding: 12px 15px;
   background: linear-gradient(135deg, #7dd3fc 0%, #38bdf8 100%);
-  border-radius: 20px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
   box-shadow: 0 20px 40px -10px rgba(56, 189, 248, 0.4);
 }
@@ -852,24 +852,24 @@ onMounted(() => {
 .gradient-orb {
   position: absolute;
   border-radius: 50%;
-  filter: blur(60px);
+  filter: blur(45px);
   opacity: 0.3;
 }
 
 .orb-1 {
-  width: 200px;
-  height: 200px;
+  width: 150px;
+  height: 150px;
   background: #f093fb;
-  top: -50px;
+  top: -38px;
   right: 10%;
   animation: float 6s ease-in-out infinite;
 }
 
 .orb-2 {
-  width: 150px;
-  height: 150px;
+  width: 112px;
+  height: 112px;
   background: #4facfe;
-  bottom: -30px;
+  bottom: -22px;
   right: 30%;
   animation: float 8s ease-in-out infinite reverse;
 }
@@ -885,15 +885,15 @@ onMounted(() => {
 .header-title {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 9px;
 }
 
 .title-icon-wrapper {
-  width: 48px;
-  height: 48px;
+  width: 36px;
+  height: 36px;
   background: rgba(255, 255, 255, 0.2);
   backdrop-filter: blur(10px);
-  border-radius: 18px;
+  border-radius: var(--radius-md);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -946,7 +946,7 @@ onMounted(() => {
 .title-text h1 {
   margin: 0 0 3px 0;
   color: white;
-  font-size: 21px;
+  font-size: 18px;
   font-weight: 750;
   letter-spacing: -0.3px;
 }
@@ -954,28 +954,28 @@ onMounted(() => {
 .subtitle {
   margin: 0;
   color: rgba(255, 255, 255, 0.9);
-  font-size: 12px;
+  font-size: 10px;
   font-weight: 400;
 }
 
 .header-actions {
   display: flex;
-  gap: 12px;
+  gap: 8px;
 }
 
 /* 统计卡片区域 */
 .stats-row {
-  margin-bottom: 14px;
+  margin-bottom: 9px;
 }
 
 .stat-card {
   position: relative;
   background: rgba(255, 255, 255, 0.95);
-  border-radius: 12px;
-  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  padding: 11px;
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 9px;
   box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -2px rgba(0, 0, 0, 0.05);
   transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
   overflow: hidden;
@@ -1009,13 +1009,13 @@ onMounted(() => {
 .stat-card-today::before { background: linear-gradient(90deg, #ec4899, #f472b6); }
 
 .stat-icon-wrapper {
-  width: 38px;
-  height: 38px;
-  border-radius: 14px;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-md);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 19px;
+  font-size: 15px;
   transition: all 0.4s;
 }
 
@@ -1052,7 +1052,7 @@ onMounted(() => {
 }
 
 .stat-value {
-  font-size: 22px;
+  font-size: 18px;
   font-weight: 750;
   line-height: 1.2;
   background: linear-gradient(135deg, #1e293b 0%, #475569 100%);
@@ -1086,7 +1086,7 @@ onMounted(() => {
 }
 
 .stat-label {
-  font-size: 13px;
+  font-size: 10px;
   color: #64748b;
   font-weight: 500;
   margin-top: 4px;
@@ -1648,19 +1648,19 @@ onMounted(() => {
   }
 
   .page-header {
-    padding: 20px;
-    margin-bottom: 20px;
-    border-radius: 16px;
+    padding: 12px 15px;
+    margin-bottom: 9px;
+    border-radius: var(--radius-lg);
   }
 
   .header-title {
-    gap: 14px;
+    gap: 9px;
   }
 
   .title-icon-wrapper {
-    width: 48px;
-    height: 48px;
-    border-radius: 14px;
+    width: 36px;
+    height: 36px;
+    border-radius: var(--radius-md);
   }
 
   .knowledge-svg-icon {
@@ -1669,11 +1669,11 @@ onMounted(() => {
   }
 
   .title-text h1 {
-    font-size: 22px;
+    font-size: 18px;
   }
 
   .subtitle {
-    font-size: 13px;
+    font-size: 10px;
   }
 
   .header-content {
@@ -1687,27 +1687,27 @@ onMounted(() => {
   }
 
   .stats-row {
-    margin-bottom: 20px;
+    margin-bottom: 9px;
   }
 
   .stat-card {
-    padding: 16px;
-    gap: 12px;
+    padding: 11px;
+    gap: 9px;
     margin-bottom: 12px;
   }
 
   .stat-icon-wrapper {
-    width: 44px;
-    height: 44px;
-    border-radius: 12px;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-md);
   }
 
   .stat-value {
-    font-size: 22px;
+    font-size: 18px;
   }
 
   .stat-label {
-    font-size: 12px;
+    font-size: 10px;
   }
 
   .toolbar {
@@ -1728,23 +1728,34 @@ onMounted(() => {
 
 @media screen and (max-width: 480px) {
   .page-header {
-    padding: 16px;
+    padding: 12px 15px;
   }
 
   .title-text h1 {
-    font-size: 20px;
+    font-size: 18px;
   }
 
   .stat-card {
-    padding: 14px;
+    padding: 11px;
   }
 
   .stat-value {
-    font-size: 20px;
+    font-size: 18px;
   }
 
   .article-card {
     margin-bottom: 12px;
   }
+}
+
+/* 头部按钮尺寸（全系统统一） */
+.page-header :deep(.el-button) {
+  height: 24px;
+  padding: 0 9px;
+  font-size: 10px;
+}
+
+.page-header :deep(.el-button .el-icon) {
+  font-size: 12px;
 }
 </style>
