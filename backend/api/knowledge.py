@@ -30,6 +30,96 @@ except ImportError:
 logger = logging.getLogger(__name__)
 knowledge_bp = Blueprint('knowledge', __name__, url_prefix='/knowledge')
 
+# ---------------------------------------------------------------------------
+# 权限守卫（2026-12-11）
+# 说明：知识库 40 个端点此前均为「仅 JWT」，任何登录用户都能读写/导出全库文章。
+#       这里按动作映射已有权限码；外部分享链接（share_token）保持免登录放行，
+#       其访问边界由 KnowledgeShare 自身的 is_active / expires_at 控制。
+# ---------------------------------------------------------------------------
+_KNOWLEDGE_PUBLIC_ENDPOINTS = {
+    'access_shared_article',      # 外部分享链接，凭 token 访问
+    'download_shared_article',    # 外部分享附件下载
+}
+
+_KNOWLEDGE_ENDPOINT_CODES = {
+    # 分类
+    'get_categories': 'knowledge:view',
+    'get_category_tree': 'knowledge:view',
+    'get_category': 'knowledge:view',
+    'get_category_articles': 'knowledge:view',
+    'create_category': 'knowledge:category_manage',
+    'update_category': 'knowledge:category_manage',
+    'archive_category': 'knowledge:category_manage',
+    'delete_category': 'knowledge:category_manage',
+    # 文章（读）
+    'get_articles': 'knowledge:view',
+    'get_my_articles': 'knowledge:view',
+    'get_article': 'knowledge:view',
+    'get_related_articles': 'knowledge:view',
+    'search_articles': 'knowledge:view',
+    'get_tags': 'knowledge:view',
+    'get_article_comments': 'knowledge:view',
+    # 文章（写）
+    'create_article': 'knowledge:article_create',
+    'update_article': 'knowledge:article_edit',
+    'update_article_status': 'knowledge:article_publish',
+    'toggle_article_pin': 'knowledge:article_edit',
+    'delete_article': 'knowledge:article_delete',
+    'batch_move_articles': 'knowledge:article_edit',
+    'batch_update_status': 'knowledge:article_publish',
+    'batch_delete_articles': 'knowledge:article_delete',
+    'create_article_comment': 'knowledge:comment',
+    'delete_article_comment': 'knowledge:comment',
+    'like_article': 'knowledge:like_favorite',
+    'favorite_article': 'knowledge:like_favorite',
+    'unfavorite_article': 'knowledge:like_favorite',
+    # 附件与导出
+    'upload_file': 'knowledge:upload',
+    'upload_attachment': 'knowledge:upload',
+    'download_attachment': 'knowledge:download',
+    'delete_attachment': 'knowledge:upload',
+    'export_article': 'knowledge:export',
+    # 分享管理
+    'create_article_share': 'knowledge:share_manage',
+    'get_article_shares': 'knowledge:share_manage',
+    'delete_article_share': 'knowledge:share_manage',
+    # 统计
+    'get_statistics': 'knowledge:view_statistics',
+    'get_stats': 'knowledge:view_statistics',
+}
+
+
+@knowledge_bp.before_request
+def _guard_knowledge():
+    """知识库端点权限码统一校验（分享链接除外）。"""
+    from flask_jwt_extended import verify_jwt_in_request, get_jwt_identity
+    from utils.permission_unified import check_perm
+
+    endpoint = request.endpoint.rsplit('.', 1)[-1] if request.endpoint else ''
+    if request.method == 'OPTIONS' or endpoint in _KNOWLEDGE_PUBLIC_ENDPOINTS:
+        return None
+
+    try:
+        verify_jwt_in_request()
+    except Exception:
+        return jsonify({'error': '未登录或登录已过期'}), 401
+
+    code = _KNOWLEDGE_ENDPOINT_CODES.get(endpoint, '__unmapped__')
+    if code == '__unmapped__':
+        current_app.logger.error('知识库端点未声明权限码: %s', request.endpoint)
+        return jsonify({'error': '接口未声明权限'}), 403
+
+    user = User.query.get(get_jwt_identity())
+    if not user:
+        return jsonify({'error': '用户不存在'}), 401
+    if not check_perm(user, code):
+        return jsonify({
+            'error': f'缺少权限：{code}',
+            'code': 'PERMISSION_DENIED',
+            'required_permission': code,
+        }), 403
+    return None
+
 
 def _safe_storage_name(original_name):
     """生成保留中文原文件名的磁盘安全文件名。

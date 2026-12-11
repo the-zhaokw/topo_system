@@ -35,6 +35,70 @@ def get_models():
 
 statistics_bp = Blueprint('statistics', __name__, url_prefix='/statistics')
 
+# ---------------------------------------------------------------------------
+# 权限守卫（2026-12-11）
+# 说明：/dashboard 作为登录后首页数据源，保留仅 JWT；其余统计端点统一要求
+#       statistics:view（导出类要求 data:export），避免任何登录用户可拉取
+#       全公司统计与导出数据。
+# ---------------------------------------------------------------------------
+_STATISTICS_ENDPOINT_CODES = {
+    'get_dashboard_stats': None,  # 首页基础数据，仅 JWT
+    'get_requirements_statistics': 'statistics:view',
+    'get_bug_statistics': 'statistics:view',
+    'get_global_overview': 'statistics:view',
+    'get_projects_statistics': 'statistics:view',
+    'get_developer_statistics': 'statistics:view',
+    'get_tester_statistics': 'statistics:view',
+    'get_bug_lifecycle': 'statistics:view',
+    'get_bug_root_causes': 'statistics:view',
+    'get_reopened_bugs': 'statistics:view',
+    'generate_custom_report': 'statistics:view',
+    'get_project_statistics': 'statistics:view',
+    'get_user_statistics': 'statistics:view',
+    'get_scheduled_reports': 'statistics:view',
+    'create_scheduled_report': 'statistics:view',
+    'update_scheduled_report': 'statistics:view',
+    'delete_scheduled_report': 'statistics:view',
+    'export_data': 'data:export',
+    'export_chart_data': 'data:export',
+}
+
+
+@statistics_bp.before_request
+def _guard_statistics():
+    """统计端点权限码统一校验。"""
+    from flask_jwt_extended import verify_jwt_in_request, get_jwt_identity
+    from utils.permission_unified import check_perm
+
+    if request.method == 'OPTIONS':
+        return None
+
+    try:
+        verify_jwt_in_request()
+    except Exception:
+        return jsonify({'error': '未登录或登录已过期'}), 401
+
+    endpoint = request.endpoint.rsplit('.', 1)[-1] if request.endpoint else ''
+    code = _STATISTICS_ENDPOINT_CODES.get(endpoint, '__unmapped__')
+    if code == '__unmapped__':
+        # 未声明的端点默认拒绝，防止新增端点绕过权限
+        current_app.logger.error('统计端点未声明权限码: %s', request.endpoint)
+        return jsonify({'error': '接口未声明权限'}), 403
+    if code is None:
+        return None
+
+    from enhanced_app import User
+    user = User.query.get(get_jwt_identity())
+    if not user:
+        return jsonify({'error': '用户不存在'}), 401
+    if not check_perm(user, code):
+        return jsonify({
+            'error': f'缺少权限：{code}',
+            'code': 'PERMISSION_DENIED',
+            'required_permission': code,
+        }), 403
+    return None
+
 # 获取仪表盘统计数据
 @statistics_bp.route('/dashboard', methods=['GET'])
 @log_api_call

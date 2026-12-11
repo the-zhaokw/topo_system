@@ -12,6 +12,36 @@ import re
 personal_plan_bp = Blueprint('personal_plan', __name__, url_prefix='/personal-plan')
 logger = logging.getLogger(__name__)
 
+# ---------------------------------------------------------------------------
+# 权限守卫（2026-12-11）
+# 个人计划数据在函数内已按 get_jwt_identity() 严格隔离（user_id 过滤），
+# 此处补权限码守卫：无 plan:view 的账号不得使用个人计划功能。
+# ---------------------------------------------------------------------------
+@personal_plan_bp.before_request
+def _guard_personal_plan():
+    from flask import jsonify
+    from flask_jwt_extended import verify_jwt_in_request, get_jwt_identity
+    from utils.permission_unified import check_perm
+
+    if request.method == 'OPTIONS':
+        return None
+    try:
+        verify_jwt_in_request()
+    except Exception:
+        return jsonify({'error': '未登录或登录已过期'}), 401
+
+    from enhanced_app import User
+    user = User.query.get(get_jwt_identity())
+    if not user:
+        return jsonify({'error': '用户不存在'}), 401
+    if not check_perm(user, 'plan:view'):
+        return jsonify({
+            'error': '缺少权限：plan:view',
+            'code': 'PERMISSION_DENIED',
+            'required_permission': 'plan:view',
+        }), 403
+    return None
+
 def get_audit_logger():
     """延迟获取审计日志函数，避免循环导入"""
     from enhanced_app import create_audit_log

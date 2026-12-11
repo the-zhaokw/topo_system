@@ -71,6 +71,45 @@ export const useUserStore = defineStore('user', {
       if (!u) return false
       if (u.is_super_admin || u.is_admin) return true
       return codes.every(c => checkPermission(u, c))
+    },
+    /**
+     * 获取权限码对应的数据范围（后端 /auth/me 下发 permission_scopes）。
+     * 管理员返回 'ALL'；无该权限码返回 null。
+     * @param {string} code 权限码，如 'bug:edit'
+     */
+    scopeFor: (state) => (code) => {
+      const u = state.currentUser
+      if (!u) return null
+      if (u.is_super_admin || u.is_admin) return 'ALL'
+      const scopes = u.permission_scopes
+      if (!scopes || typeof scopes !== 'object') return null
+      return scopes[code] || scopes['*'] || null
+    },
+    /**
+     * 按数据范围判断能否操作一条记录（UI 层展示用，最终鉴权在后端）。
+     * SELF/ASSIGNED 只应对本人创建 / 指派给本人的记录显示操作入口。
+     * @param {string} code 权限码
+     * @param {object} record 记录，需含 created_by / assigned_to 等字段
+     * @param {number} currentUserId 当前用户 id
+     */
+    canActOn: (state) => (code, record, currentUserId) => {
+      const u = state.currentUser
+      if (!u) return false
+      if (u.is_super_admin || u.is_admin) return true
+      const scopes = u.permission_scopes
+      if (!scopes || typeof scopes !== 'object') return false
+      const scope = scopes[code] || scopes['*']
+      if (!scope) return false
+      if (scope === 'ALL' || scope === 'DEPT' || scope === 'PROJECT') return true
+      const uid = currentUserId != null ? currentUserId : u.id
+      if (uid == null || !record) return false
+      const createdBy = record.created_by ?? record.creator_id ?? record.createdBy
+      if (scope === 'SELF') return String(createdBy) === String(uid)
+      if (scope === 'ASSIGNED') {
+        const assigned = record.assigned_to ?? record.assignee_id ?? record.assignedTo
+        return String(createdBy) === String(uid) || String(assigned) === String(uid)
+      }
+      return false
     }
   },
 

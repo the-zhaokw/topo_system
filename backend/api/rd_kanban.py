@@ -174,21 +174,17 @@ def _serialize_item(item, user_dict=None):
 
 
 def _is_admin_user(user):
-    """是否为管理员（兼容 role=admin、is_admin、职位管理员）。"""
-    if not user:
-        return False
-    if getattr(user, 'role', None) == 'admin':
-        return True
-    try:
-        return bool(user.is_system_admin())
-    except Exception:
-        return False
+    """是否为管理员（统一走权限工具，不再依赖 role 字符串）。"""
+    from utils.permission_unified import is_system_admin
+    return is_system_admin(user)
 
 
 def _check_project_access(project_id, user_id, user_role=None):
     """校验用户对项目有访问权限。
 
     放行顺序：系统/职位管理员 -> 项目负责人/经理 -> 项目成员。
+    兼容保留 user_role 参数，但不再以 role 字符串作为放行依据，
+    避免遗留 role 字段与职位授权口径不一致造成越权。
     """
     _, User, Project, ProjectMember = get_models()
     project = Project.query.get(project_id)
@@ -196,7 +192,7 @@ def _check_project_access(project_id, user_id, user_role=None):
         return None, (jsonify({'success': False, 'error': '项目不存在', 'code': 'NOT_FOUND'}), 404)
 
     user = User.query.get(user_id)
-    if _is_admin_user(user) or user_role == 'admin':
+    if _is_admin_user(user):
         return project, None
     if project.owner_id == user_id or project.manager_id == user_id:
         return project, None

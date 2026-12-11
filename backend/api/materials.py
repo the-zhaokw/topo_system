@@ -42,6 +42,73 @@ def get_models():
 
 # 创建物料管理蓝图
 materials_bp = Blueprint('materials', __name__, url_prefix='/materials')
+
+# ---------------------------------------------------------------------------
+# 权限守卫（2026-12-11）
+# 物料端点多为 Resource 类，同一端点按 HTTP 方法区分动作。
+# 之前文件虽 import 了权限工具但从未调用（28 个端点仅 JWT），这里统一按方法补码。
+# ---------------------------------------------------------------------------
+_MATERIALS_SPECIAL_CODES = {
+    'export_materials': 'material:export',
+    'import_materials': 'material:import',
+    'get_inventory_value': 'material:view_reports',
+    'get_material_turnover': 'material:view_reports',
+    'get_top_materials': 'material:view_reports',
+    'materialalertreportresource': 'material:view_reports',
+    'materialflowreportresource': 'material:view_reports',
+    'materialreportresource': 'material:view_reports',
+    'inventorystatsresource': 'material:inventory_view',
+    'inventoryalertresource': 'material:inventory_view',
+}
+_MATERIALS_METHOD_CODES = {
+    'GET': 'material:view',
+    'POST': 'material:create',
+    'PUT': 'material:edit',
+    'DELETE': 'material:delete',
+}
+
+
+@materials_bp.before_request
+def _guard_materials():
+    from flask_jwt_extended import verify_jwt_in_request, get_jwt_identity
+    from utils.permission_unified import check_perm
+
+    if request.method == 'OPTIONS':
+        return None
+    try:
+        verify_jwt_in_request()
+    except Exception:
+        return jsonify({'error': '未登录或登录已过期'}), 401
+
+    endpoint = request.endpoint.rsplit('.', 1)[-1] if request.endpoint else ''
+    if endpoint in _MATERIALS_SPECIAL_CODES:
+        code = _MATERIALS_SPECIAL_CODES[endpoint]
+    elif endpoint in ('inventoryresource', 'inventorytransactionresource', 'inventorycheckresource'):
+        # 库存/出入库：读用 inventory_view，写用 inventory_edit
+        code = ('material:inventory_view' if request.method == 'GET'
+                else 'material:inventory_edit')
+    elif endpoint == 'warehouseresource':
+        code = 'material:warehouse_manage'
+    elif endpoint == 'serialnumberresource':
+        code = 'material:serial_manage'
+    elif endpoint == 'materialcategoryresource':
+        code = 'material:category_manage'
+    else:
+        code = _MATERIALS_METHOD_CODES.get(request.method)
+    if not code:
+        return None
+
+    from enhanced_app import User
+    user = User.query.get(get_jwt_identity())
+    if not user:
+        return jsonify({'error': '用户不存在'}), 401
+    if not check_perm(user, code):
+        return jsonify({
+            'error': f'缺少权限：{code}',
+            'code': 'PERMISSION_DENIED',
+            'required_permission': code,
+        }), 403
+    return None
 materials_api = Api(materials_bp)
 
 
