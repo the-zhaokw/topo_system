@@ -118,8 +118,10 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import { Clock, Timer, DataLine, TrendCharts } from '@element-plus/icons-vue'
+import { apiService } from '@/services/api'
+import { todayCalendarDate } from '@/utils/dateUtils'
 
 const props = defineProps({
   dailyStats: {
@@ -137,6 +139,12 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['refresh-daily', 'refresh-weekly'])
+const localDailyStats = ref({})
+const localWeeklyStats = ref({})
+const localFocusStats = ref({})
+const dailyStats = computed(() => Object.keys(props.dailyStats).length ? props.dailyStats : localDailyStats.value)
+const weeklyStats = computed(() => Object.keys(props.weeklyStats).length ? props.weeklyStats : localWeeklyStats.value)
+const focusStats = computed(() => Object.keys(props.focusStats).length ? props.focusStats : localFocusStats.value)
 
 const weekDays = ['一', '二', '三', '四', '五', '六', '日']
 
@@ -148,18 +156,25 @@ const formatDuration = (minutes) => {
   return mins > 0 ? `${hours}小时${mins}分` : `${hours}小时`
 }
 
+const dailyMinutes = computed(() => {
+  const source = focusStats.value.daily_stats || {}
+  return Array.from({ length: 7 }, (_, index) => {
+    const date = new Date()
+    date.setDate(date.getDate() - (6 - index))
+    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+    return source[key]?.minutes || 0
+  })
+})
+
 const getDayHeight = (index) => {
-  const dailyStatsData = props.focusStats.daily_stats || {}
-  const dayKeys = Object.keys(dailyStatsData).sort().slice(-7)
-  const dayValue = dailyStatsData[dayKeys[index]]
-  if (!dayValue) return 10
-  const maxMinutes = Math.max(...Object.values(dailyStatsData).map(d => d.minutes), 1)
-  return Math.max((dayValue.minutes / maxMinutes) * 80, 10)
+  const value = dailyMinutes.value[index] || 0
+  const maxMinutes = Math.max(...dailyMinutes.value, 1)
+  return value > 0 ? Math.max((value / maxMinutes) * 80, 8) : 2
 }
 
 const getQuadrantHeight = (value) => {
   if (!value) return 5
-  const max = Math.max(...Object.values(props.dailyStats.time_by_quadrant || {}), 1)
+  const max = Math.max(...Object.values(dailyStats.value.time_by_quadrant || {}), 1)
   return Math.max((value / max) * 100, 5)
 }
 
@@ -182,6 +197,23 @@ const getQuadrantName = (quadrant) => {
   }
   return names[quadrant] || quadrant
 }
+
+const loadStats = async () => {
+  try {
+    const [weekly, daily, focus] = await Promise.all([
+      apiService.personalPlan.getWeeklyStats(),
+      apiService.personalPlan.getDailyStats(todayCalendarDate()),
+      apiService.personalPlan.getFocusStats(7)
+    ])
+    localWeeklyStats.value = weekly || {}
+    localDailyStats.value = daily || {}
+    localFocusStats.value = focus || {}
+  } catch (error) {
+    console.error('加载个人统计失败:', error)
+  }
+}
+
+onMounted(loadStats)
 
 const getTypeColor = (type) => {
   const colors = {

@@ -4,7 +4,7 @@ Bug管理模块统计功能API
 支持多维度筛选和图表配置
 """
 
-from flask import Blueprint, request, jsonify, current_app
+from flask import Blueprint, request, jsonify, current_app, send_file
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from datetime import datetime, timedelta
 from utils.time_utils import to_utc_iso, now_china
@@ -627,10 +627,14 @@ def generate_custom_report():
     # 构建查询条件
     query = Bug.query.filter(Bug.project_id.in_(project_ids))
     
-    if start_date:
-        query = query.filter(Bug.created_at >= start_date)
-    if end_date:
-        query = query.filter(Bug.created_at <= end_date)
+    try:
+        if start_date:
+            query = query.filter(Bug.created_at >= datetime.strptime(start_date, '%Y-%m-%d'))
+        if end_date:
+            # 日期筛选按自然日包含结束当天，避免漏掉当天 00:00 之后的数据。
+            query = query.filter(Bug.created_at < datetime.strptime(end_date, '%Y-%m-%d') + timedelta(days=1))
+    except (TypeError, ValueError):
+        return jsonify({'error': '日期格式必须为 YYYY-MM-DD'}), 400
     if statuses:
         query = query.filter(Bug.status.in_(statuses))
     
@@ -702,9 +706,8 @@ def generate_chart_option(chart_type, dimension, bugs, start_date, end_date):
     
     elif dimension == 'trend':
         # 趋势分析
-        from collections import defaultdict
         import datetime
-        
+
         # 按日期统计Bug数量
         date_counts = defaultdict(int)
         for bug in bugs:
@@ -754,41 +757,69 @@ def generate_chart_option(chart_type, dimension, bugs, start_date, end_date):
 @jwt_required()
 def manage_report_templates():
     """报表模板管理 - 3.6.2 报表模板管理"""
+    from enhanced_app import db, CustomReportTemplate
+
+    user_id = int(get_jwt_identity())
     if request.method == 'GET':
-        # 获取模板列表（这里简化实现，实际应该存储到数据库）
-        templates = [
-            {
-                'id': 1,
-                'name': '默认仪表盘模板',
-                'config': {
-                    'name': '默认仪表盘',
-                    'charts': [
-                        {'type': 'line', 'title': 'Bug趋势分析', 'dimension': 'trend'},
-                        {'type': 'pie', 'title': 'Bug状态分布', 'dimension': 'status'}
-                    ]
-                },
-                'created_at': '2024-01-01T00:00:00Z'
-            }
-        ]
-        return jsonify({'templates': templates})
-    
-    elif request.method == 'POST':
-        # 保存模板
-        data = request.get_json()
-        if not data or not data.get('name'):
-            return jsonify({'error': '缺少模板名称'}), 400
-        
-        # 这里应该将模板保存到数据库
-        # 简化实现，返回成功响应
-        return jsonify({'message': '模板保存成功', 'template_id': 2})
+        templates = CustomReportTemplate.query.filter_by(user_id=user_id) \
+            .order_by(CustomReportTemplate.updated_at.desc()).all()
+        return jsonify({'templates': [template.to_dict() for template in templates]})
+
+    data = request.get_json(silent=True) or {}
+    name = str(data.get('name') or '').strip()
+    if not name:
+        return jsonify({'error': '缺少模板名称'}), 400
+    if len(name) > 100:
+        return jsonify({'error': '模板名称不能超过100个字符'}), 400
+
+    config = data.get('config')
+    if not isinstance(config, dict):
+        return jsonify({'error': '模板配置必须为对象'}), 400
+
+    try:
+        template_id = data.get('id')
+        template = None
+        if template_id:
+            template = CustomReportTemplate.query.filter_by(
+                id=template_id, user_id=user_id
+            ).first()
+            if not template:
+                return jsonify({'error': '模板不存在或无权修改'}), 404
+        if template is None:
+            template = CustomReportTemplate(user_id=user_id)
+            db.session.add(template)
+        template.name = name
+        template.config = json.dumps(config, ensure_ascii=False)
+        db.session.commit()
+        return jsonify({
+            'message': '模板保存成功',
+            'template_id': template.id,
+            'template': template.to_dict(),
+        }), 201
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception('保存自定义报表模板失败')
+        return jsonify({'error': '模板保存失败'}), 500
+
 
 @bug_statistics_bp.route('/custom-report/templates/<int:template_id>', methods=['DELETE'])
 @jwt_required()
 def delete_report_template(template_id):
-    """删除报表模板"""
-    # 这里应该从数据库删除模板
-    # 简化实现，返回成功响应
-    return jsonify({'message': '模板删除成功'})
+    """删除当前用户自己的报表模板。"""
+    from enhanced_app import db, CustomReportTemplate
+
+    user_id = int(get_jwt_identity())
+    template = CustomReportTemplate.query.filter_by(id=template_id, user_id=user_id).first()
+    if not template:
+        return jsonify({'error': '模板不存在或无权删除'}), 404
+    try:
+        db.session.delete(template)
+        db.session.commit()
+        return jsonify({'message': '模板删除成功'})
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception('删除自定义报表模板失败')
+        return jsonify({'error': '模板删除失败'}), 500
 
 # Bug生命周期分析
 @bug_statistics_bp.route('/lifecycle-analysis', methods=['GET'])
@@ -876,17 +907,95 @@ def get_bug_lifecycle_analysis():
 @bug_statistics_bp.route('/custom-report/export', methods=['POST'])
 @jwt_required()
 def export_custom_report():
-    """导出自定义报表 - 3.6.3 报表导出"""
-    data = request.get_json()
+    """将自定义报表的摘要和图表数据导出为 Excel。"""
+    from io import BytesIO
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill, Alignment
+    from openpyxl.utils import get_column_letter
+
+    data = request.get_json(silent=True) or {}
     if not data:
         return jsonify({'error': '缺少请求数据'}), 400
-    
-    # 这里应该实现报表导出逻辑
-    # 简化实现，返回成功响应
-    return jsonify({
-        'message': '报表导出成功',
-        'download_url': '/api/bug-statistics/export/custom-report.pdf'
-    })
+
+    generated = generate_custom_report()
+    if isinstance(generated, tuple):
+        return generated
+    report = generated.get_json()
+
+    wb = Workbook()
+    summary = wb.active
+    summary.title = '报表摘要'
+    summary_rows = [
+        ('报表名称', report.get('name') or data.get('name') or '自定义报表'),
+        ('Bug 总数', report.get('total_bugs', 0)),
+        ('开始日期', data.get('start_date') or '不限'),
+        ('结束日期', data.get('end_date') or '不限'),
+        ('生成时间', report.get('generated_at') or ''),
+    ]
+    for row in summary_rows:
+        summary.append(row)
+    summary.column_dimensions['A'].width = 18
+    summary.column_dimensions['B'].width = 48
+    for cell in summary[1]:
+        cell.font = Font(bold=True, color='FFFFFF')
+        cell.fill = PatternFill('solid', fgColor='2563EB')
+
+    def safe_value(value):
+        """避免文本单元格被 Excel 识别为公式。"""
+        if isinstance(value, str) and value.startswith(('=', '+', '@')):
+            return "'" + value
+        return value
+
+    for index, chart in enumerate(report.get('charts') or [], start=1):
+        option = chart.get('option') or {}
+        title = str(chart.get('title') or f'图表{index}')[:28]
+        ws = wb.create_sheet(f'图表{index}-{title}'[:31])
+        ws.append([safe_value(title)])
+        ws['A1'].font = Font(bold=True, size=13)
+
+        series = option.get('series') or []
+        first_series = series[0] if series else {}
+        pie_data = first_series.get('data') if isinstance(first_series, dict) else None
+        if isinstance(pie_data, list):
+            ws.append(['名称', '数量'])
+            for item in pie_data:
+                if isinstance(item, dict):
+                    ws.append([safe_value(item.get('name')), item.get('value', 0)])
+        else:
+            x_axis = option.get('xAxis') or {}
+            categories = x_axis.get('data') if isinstance(x_axis, dict) else []
+            categories = categories or []
+            headers = ['分类'] + [
+                str(s.get('name') or f'系列{i + 1}') for i, s in enumerate(series)
+            ]
+            ws.append(headers)
+            for row_index, category in enumerate(categories):
+                row = [safe_value(category)]
+                for item in series:
+                    values = item.get('data') or []
+                    value = values[row_index] if row_index < len(values) else 0
+                    row.append(value)
+                ws.append(row)
+
+        header_row = 2
+        for cell in ws[header_row]:
+            cell.font = Font(bold=True, color='FFFFFF')
+            cell.fill = PatternFill('solid', fgColor='2563EB')
+            cell.alignment = Alignment(horizontal='center')
+        for column in range(1, ws.max_column + 1):
+            ws.column_dimensions[get_column_letter(column)].width = 22
+        ws.freeze_panes = 'A3'
+
+    output = BytesIO()
+    wb.save(output)
+    output.seek(0)
+    filename = f"custom-report-{datetime.now().strftime('%Y%m%d%H%M%S')}.xlsx"
+    return send_file(
+        output,
+        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        as_attachment=True,
+        download_name=filename,
+    )
 
 @bug_statistics_bp.route('/filter-options', methods=['GET'])
 @jwt_required()

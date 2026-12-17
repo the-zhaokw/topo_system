@@ -990,16 +990,18 @@ const fetchUsers = async () => {
     const data = await response.json()
 
     if (response.ok) {
-      // 后端返回 {users: [...], total, page, ...}，取 users 数组
-      users.value = Array.isArray(data) ? data : (data.users || [])
+      // 原生 fetch 不会经过 axios 响应拦截器，需要自行解开 {data: ...} 信封。
+      const userData = data?.data || data
+      users.value = Array.isArray(userData) ? userData : (userData.users || [])
       // 若超过 500 仍可能有遗漏，按需再次拉取
-      if (!Array.isArray(data) && data.total && data.total > 500) {
-        const moreResponse = await fetch(`/api/users?per_page=${data.total}`, {
+      if (!Array.isArray(userData) && userData.total && userData.total > 500) {
+        const moreResponse = await fetch(`/api/users?per_page=${userData.total}`, {
           headers: {
             'Authorization': token ? `Bearer ${token}` : ''
           }
         })
-        const moreData = await moreResponse.json()
+        const moreBody = await moreResponse.json()
+        const moreData = moreBody?.data || moreBody
         if (moreResponse.ok) {
           users.value = Array.isArray(moreData) ? moreData : (moreData.users || [])
         }

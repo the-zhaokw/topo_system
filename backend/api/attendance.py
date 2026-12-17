@@ -313,7 +313,6 @@ def get_attendance_records():
 # 获取单条考勤记录详情
 @attendance_bp.route('/records/<int:record_id>', methods=['GET'])
 @jwt_required()
-@require_permission('attendance:view')
 def get_attendance_record_detail(record_id):
     """获取单条考勤记录详情"""
     db = get_db()
@@ -328,8 +327,11 @@ def get_attendance_record_detail(record_id):
         if not record:
             return jsonify({'error': '考勤记录不存在'}), 404
 
-        # 非管理员只能查看自己的记录
-        if current_user.role != 'admin' and record.user_id != int(current_user_id):
+        # 本人可查看自己的记录；查看他人记录需要考勤查看或管理权限。
+        is_admin = _is_system_admin(current_user) or current_user.role == 'admin'
+        can_view_others = is_admin or _check_perm(current_user, 'attendance:view') \
+            or _check_perm(current_user, 'attendance:manage')
+        if record.user_id != int(current_user_id) and not can_view_others:
             return jsonify({'error': '无权查看此记录'}), 403
 
         user = record.user
@@ -4896,6 +4898,72 @@ def _row_get(row, *names):
         if name in row and not pd.isna(row[name]):
             return row[name]
     return None
+
+
+@attendance_bp.route('/records/<int:record_id>', methods=['PUT'])
+@jwt_required()
+def update_attendance_record(record_id):
+    """修正本人或所管理部门的考勤打卡时间、备注。"""
+    db = get_db()
+    logger = get_logger()
+    User, AttendanceRecord, *_ = get_models()
+
+    try:
+        current_user_id = int(get_jwt_identity())
+        current_user = User.query.get(current_user_id)
+        record = AttendanceRecord.query.get(record_id)
+        if not record:
+            return jsonify({'error': '考勤记录不存在'}), 404
+        if not current_user:
+            return jsonify({'error': '用户不存在'}), 404
+
+        is_admin = _is_system_admin(current_user) or current_user.role == 'admin'
+        can_manage = is_admin or _check_perm(current_user, 'attendance:manage')
+        if record.user_id != current_user_id and not can_manage:
+            return jsonify({'error': '无权修改此记录'}), 403
+
+        data = request.get_json(silent=True) or {}
+        if not data:
+            return jsonify({'error': '缺少更新内容'}), 400
+
+        def combine_time(base_value, value):
+            """保留记录日期，仅替换 HH:mm[:ss] 时分秒。"""
+            if value in (None, ''):
+                return None
+            if isinstance(value, str) and 'T' in value:
+                parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
+                if parsed.tzinfo:
+                    parsed = parsed.replace(tzinfo=None)
+                return parsed
+            base_date = base_value or record.record_date or naive_now()
+            try:
+                clock_time = datetime.strptime(str(value), '%H:%M:%S' if len(str(value)) > 5 else '%H:%M')
+            except ValueError:
+                raise ValueError('时间格式必须为 HH:mm 或完整日期时间')
+            return base_date.replace(
+                hour=clock_time.hour, minute=clock_time.minute,
+                second=clock_time.second, microsecond=0)
+
+        if 'clock_in_time' in data:
+            record.clock_in_time = combine_time(record.clock_in_time, data['clock_in_time'])
+        if 'clock_out_time' in data:
+            record.clock_out_time = combine_time(record.clock_out_time, data['clock_out_time'])
+        if record.clock_in_time and record.clock_out_time and record.clock_out_time < record.clock_in_time:
+            return jsonify({'error': '下班时间不能早于上班时间'}), 400
+
+        note = data.get('note', data.get('notes'))
+        if note is not None:
+            record.note = str(note).strip()
+        record.updated_at = naive_now()
+        db.session.commit()
+        return jsonify({'message': '考勤记录更新成功', 'record': record.to_dict()})
+    except ValueError as e:
+        db.session.rollback()
+        return jsonify({'error': str(e)}), 400
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f'更新考勤记录失败: {str(e)}')
+        return jsonify({'error': '更新考勤记录失败'}), 500
 
 
 @attendance_bp.route('/records/<int:record_id>', methods=['DELETE'])

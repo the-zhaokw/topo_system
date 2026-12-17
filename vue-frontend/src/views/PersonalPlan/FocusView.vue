@@ -130,6 +130,8 @@ const props = defineProps({
 
 const emit = defineEmits(['start-focus', 'end-focus', 'select-task'])
 
+const currentTask = ref(props.currentTask || null)
+const sessionId = ref(null)
 const focusDuration = ref(25)
 const remainingSeconds = ref(25 * 60)
 const isFocusActive = ref(false)
@@ -158,9 +160,20 @@ const filteredTasks = computed(() => {
   return allTasks.value.filter(t => t.title.toLowerCase().includes(keyword))
 })
 
-const handleStartFocus = () => {
+const handleStartFocus = async () => {
+  try {
+    const session = await apiService.personalPlan.startFocus({
+      task_id: currentTask.value?.id || null,
+      focus_type: 'pomodoro',
+      duration: focusDuration.value
+    })
+    sessionId.value = session?.id || null
+  } catch (error) {
+    ElMessage.error(error.response?.data?.message || '无法开始专注，请稍后重试')
+    return
+  }
   emit('start-focus', {
-    taskId: props.currentTask?.id,
+    taskId: currentTask.value?.id,
     focusType: 'pomodoro',
     duration: focusDuration.value
   })
@@ -185,12 +198,28 @@ const handleStartFocus = () => {
   }, 1000)
 }
 
-const handleEndFocus = (completed = true) => {
+const finishFocusSession = async (completed) => {
+  if (sessionId.value) {
+    try {
+      await apiService.personalPlan.endFocus({
+        session_id: sessionId.value,
+        completed
+      })
+    } catch (error) {
+      ElMessage.error(error.response?.data?.message || '专注记录保存失败')
+    }
+  }
+  sessionId.value = null
+  fetchFocusStats()
+}
+
+const handleEndFocus = async (completed = false) => {
   if (timerInterval.value) {
     clearInterval(timerInterval.value)
     timerInterval.value = null
   }
 
+  await finishFocusSession(completed)
   emit('end-focus', completed)
 
   isFocusActive.value = false
@@ -202,6 +231,7 @@ const handleFocusComplete = () => {
     clearInterval(timerInterval.value)
     timerInterval.value = null
   }
+  finishFocusSession(true)
 
   isFocusActive.value = false
   breakDialogVisible.value = true
@@ -236,6 +266,11 @@ const handleTakeRest = () => {
 }
 
 const handleSelectTask = (task) => {
+  if (isFocusActive.value) {
+    ElMessage.info('专注进行中，结束后才能切换任务')
+    return
+  }
+  currentTask.value = task
   emit('select-task', task)
 }
 

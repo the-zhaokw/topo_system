@@ -400,7 +400,7 @@
         <el-form-item label="关联类型">
           <el-select v-model="linkForm.link_type" style="width: 100%;">
             <el-option label="测试" value="tests" />
-            <el-option label=" blocked" value="blocked" />
+            <el-option label="阻塞" value="blocked" />
             <el-option label="相关" value="related" />
           </el-select>
         </el-form-item>
@@ -1044,8 +1044,13 @@ const searchRequirements = async (query) => {
   }
   searchingRequirements.value = true
   try {
-    const response = await apiService.requirements.getItems(null, { search: query, project_id: suiteInfo.value.project_id })
-    availableRequirements.value = response?.data || []
+    const data = await apiService.requirementItemsSearch.search({
+      search: query,
+      project_id: suiteInfo.value.project_id,
+      page: 1,
+      per_page: 50
+    })
+    availableRequirements.value = Array.isArray(data?.items) ? data.items : []
   } catch (error) {
     console.error('搜索需求失败:', error)
   } finally {

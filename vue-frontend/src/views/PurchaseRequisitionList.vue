@@ -97,13 +97,14 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import materialsService from '@/services/materials'
+import { formatCalendarDate } from '@/utils/dateUtils'
 
 const statuses = [{ value: 'draft', label: '草稿' }, { value: 'pending', label: '待审批' }, { value: 'approved', label: '已通过' }, { value: 'rejected', label: '已驳回' }, { value: 'cancelled', label: '已取消' }]
 const statusName = (s) => statuses.find((i) => i.value === s)?.label || s
 const statusType = (s) => ({ draft: 'info', pending: 'warning', approved: 'success', rejected: 'danger', cancelled: 'info' }[s] || 'info')
 const money = (v) => `¥ ${Number(v || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2 })}`
-const shortDate = (v) => v ? String(v).slice(0, 10) : '-'
-const dateOnly = (v) => v ? String(v).slice(0, 10) : ''
+const shortDate = (v) => v ? formatCalendarDate(v) : '-'
+const dateOnly = formatCalendarDate
 
 const rows = ref([])
 const loading = ref(false)
@@ -144,11 +145,15 @@ const ensureMaterials = async () => {
 const openCreate = async () => { editing.value = false; Object.assign(form, blankForm()); await ensureMaterials(); dialogVisible.value = true }
 const openEdit = async (row) => {
   await ensureMaterials()
-  const data = JSON.parse(JSON.stringify(row))
-  data.needed_date = dateOnly(data.needed_date)
-  editing.value = true
-  Object.assign(form, data)
-  dialogVisible.value = true
+  try {
+    const data = await materialsService.getRequisition(row.id)
+    Object.assign(form, blankForm(), JSON.parse(JSON.stringify(data)), {
+      needed_date: dateOnly(data.needed_date),
+      items: Array.isArray(data.items) ? data.items.map(item => ({ ...item })) : []
+    })
+    editing.value = true
+    dialogVisible.value = true
+  } catch (e) { ElMessage.error('加载申请单详情失败：' + e.message) }
 }
 const addItem = () => form.items.push({ material_id: null, quantity: 1, unit_price: 0 })
 const onMaterialChange = (row) => { const m = materials.value.find((i) => i.id === row.material_id); if (m) row.unit_price = Number(m.unit_cost || 0) }

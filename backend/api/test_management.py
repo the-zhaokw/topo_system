@@ -521,14 +521,28 @@ def create_test_case():
         current_user_id = get_jwt_identity()
         current_user = User.query.get(int(current_user_id))
         
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
         if not data.get('title') or not data.get('suite_id'):
             return jsonify({'error': '用例标题和所属测试集不能为空'}), 400
-        
-        # 生成用例标识符
-        suite_id = data.get('suite_id')
-        count = TestCase.query.filter_by(suite_id=suite_id).count()
-        identifier = f'TC-{suite_id}-{count + 1:03d}'
+
+        try:
+            suite_id = int(data.get('suite_id'))
+        except (TypeError, ValueError):
+            return jsonify({'error': '所属测试集参数无效'}), 400
+
+        # 依据现有标准编号的最大序号生成，避免删除中间用例后 count + 1 重复。
+        prefix = f'TC-{suite_id}-'
+        existing_identifiers = [
+            row[0] for row in db.session.query(TestCase.identifier)
+            .filter(TestCase.suite_id == suite_id, TestCase.identifier.like(prefix + '%'))
+            .all()
+        ]
+        max_sequence = 0
+        for value in existing_identifiers:
+            suffix = str(value)[len(prefix):]
+            if suffix.isdigit():
+                max_sequence = max(max_sequence, int(suffix))
+        identifier = f'{prefix}{max_sequence + 1:03d}'
         
         case = TestCase(
             suite_id=suite_id,

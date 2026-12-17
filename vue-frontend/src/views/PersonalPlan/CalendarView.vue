@@ -58,7 +58,10 @@
 
 <script setup>
 import { ref, computed, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { ArrowLeft, ArrowRight } from '@element-plus/icons-vue'
+import { apiService } from '@/services/api'
+import { formatLocalCalendarDate, todayCalendarDate } from '@/utils/dateUtils'
 
 const props = defineProps({
   events: {
@@ -73,30 +76,35 @@ const props = defineProps({
 
 const emit = defineEmits(['refresh', 'select-date', 'create-block'])
 
+const router = useRouter()
 const blocks = ref([])
+const localEvents = ref([])
+const events = computed(() => props.events.length ? props.events : localEvents.value)
 
-const selectedDate = computed({
-  get: () => props.selectedDate,
-  set: (val) => emit('select-date', val)
+const selectedDate = ref(props.selectedDate || todayCalendarDate())
+watch(() => props.selectedDate, value => {
+  if (value && value !== selectedDate.value) selectedDate.value = value
 })
+const currentDate = computed(() => selectedDate.value || todayCalendarDate())
 
-const prevDay = () => {
-  const date = new Date(selectedDate.value)
-  date.setDate(date.getDate() - 1)
-  emit('select-date', date.toISOString().split('T')[0])
+const changeDay = (offset) => {
+  const date = new Date(`${selectedDate.value}T00:00:00`)
+  date.setDate(date.getDate() + offset)
+  selectedDate.value = formatLocalCalendarDate(date)
+  emit('select-date', selectedDate.value)
 }
 
-const nextDay = () => {
-  const date = new Date(selectedDate.value)
-  date.setDate(date.getDate() + 1)
-  emit('select-date', date.toISOString().split('T')[0])
-}
+const prevDay = () => changeDay(-1)
+const nextDay = () => changeDay(1)
 
 const goToToday = () => {
-  emit('select-date', new Date().toISOString().split('T')[0])
+  selectedDate.value = todayCalendarDate()
+  emit('select-date', selectedDate.value)
 }
 
 const handleDateChange = (date) => {
+  if (!date) return
+  selectedDate.value = date
   emit('select-date', date)
 }
 
@@ -115,8 +123,25 @@ const getEventStyle = (event) => {
 }
 
 const handleEventClick = (event) => {
-  console.log('Event clicked:', event)
+  router.push({ path: '/personal-plan/plans', query: { task_id: event.id } })
 }
+
+const loadDay = async (date) => {
+  try {
+    const [eventData, blockData] = await Promise.all([
+      apiService.personalPlan.getCalendarEvents({ date_from: date, date_to: date }),
+      apiService.personalPlan.getTimeBlocks(date)
+    ])
+    localEvents.value = Array.isArray(eventData) ? eventData : (eventData?.events || [])
+    blocks.value = Array.isArray(blockData) ? blockData : (blockData?.blocks || [])
+  } catch (error) {
+    console.error('加载个人日程失败:', error)
+    localEvents.value = []
+    blocks.value = []
+  }
+}
+
+watch(currentDate, date => loadDay(date), { immediate: true })
 
 const getPriorityType = (priority) => {
   const types = {

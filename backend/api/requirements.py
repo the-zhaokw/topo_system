@@ -38,19 +38,38 @@ def get_current_user_id():
 
 
 def check_project_permission(project_id, user_id):
-    """检查用户是否有项目权限"""
+    """检查用户是否有项目权限，兼容系统管理员标记与项目负责人。"""
     from enhanced_app import ProjectMember, Project
-    
-    # 检查是否是项目成员或管理员
+    from utils.permission_unified import is_system_admin
+
+    try:
+        user_id = int(user_id)
+        project_id = int(project_id)
+    except (TypeError, ValueError):
+        return False
+
     user = User.query.get(user_id)
-    if user and user.role in ['admin', 'manager', 'project_manager']:
+    if not user:
+        return False
+    if is_system_admin(user):
         return True
-    
+
+    # 保留项目管理角色的既有跨项目可见范围，同时放行项目负责人和创建人。
+    if user.role in ['admin', 'manager', 'project_manager']:
+        return True
+    project = Project.query.get(project_id)
+    if project and user_id in {
+        getattr(project, 'owner_id', None),
+        getattr(project, 'manager_id', None),
+        getattr(project, 'created_by', None),
+    }:
+        return True
+
     member = ProjectMember.query.filter_by(
         project_id=project_id,
         user_id=user_id
     ).first()
-    
+
     return member is not None
 
 
@@ -344,6 +363,63 @@ def change_document_status(doc_id):
 
 # ==================== 需求条目 API ====================
 
+@requirements_bp.route('/requirement-items/search', methods=['GET'])
+@jwt_required()
+def search_requirement_items():
+    """跨需求文档搜索当前项目内的条目，供关联需求选择器使用。"""
+    from utils.api_response import clamp_pagination
+
+    user_id = get_current_user_id()
+    project_id = request.args.get('project_id', type=int)
+    if not project_id:
+        return jsonify({'error': 'project_id 不能为空'}), 400
+    if not check_project_permission(project_id, user_id):
+        return jsonify({'error': '无权访问该项目'}), 403
+
+    page, per_page = clamp_pagination(
+        request.args.get('page'), request.args.get('per_page'), default_per_page=20
+    )
+    query = RequirementItem.query.join(
+        RequirementDocument, RequirementItem.doc_id == RequirementDocument.id
+    ).filter(RequirementDocument.project_id == project_id)
+
+    search = (request.args.get('search') or request.args.get('keyword') or '').strip()
+    if search:
+        pattern = f'%{search}%'
+        query = query.filter(db.or_(
+            RequirementItem.identifier.like(pattern),
+            RequirementItem.title.like(pattern),
+        ))
+
+    status = (request.args.get('status') or '').strip()
+    if status:
+        query = query.filter(RequirementItem.status == status)
+
+    priority = (request.args.get('priority') or '').strip()
+    if priority:
+        try:
+            query = query.filter(RequirementItem.priority == int(priority))
+        except (TypeError, ValueError):
+            return jsonify({'error': 'priority 必须为数字'}), 400
+
+    module = (request.args.get('module') or '').strip()
+    if module:
+        query = query.filter(RequirementItem.module == module)
+
+    total = query.count()
+    items = query.order_by(RequirementItem.updated_at.desc(), RequirementItem.id.desc()) \
+        .offset((page - 1) * per_page).limit(per_page).all()
+
+    return jsonify({
+        'success': True,
+        'items': [item.to_dict() for item in items],
+        'total': total,
+        'page': page,
+        'per_page': per_page,
+        'pages': (total + per_page - 1) // per_page,
+    })
+
+
 @requirements_bp.route('/requirement-documents/<int:doc_id>/items', methods=['GET'])
 @jwt_required()
 def get_requirement_items(doc_id):
@@ -366,7 +442,10 @@ def get_requirement_items(doc_id):
         if status:
             query = query.filter_by(status=status)
         if priority:
-            query = query.filter_by(priority=int(priority))
+            try:
+                query = query.filter_by(priority=int(priority))
+            except (TypeError, ValueError):
+                return jsonify({'error': 'priority 必须为数字'}), 400
         if module:
             query = query.filter_by(module=module)
         
@@ -1038,7 +1117,10 @@ def get_requirement_trace_matrix(doc_id):
         if status:
             query = query.filter_by(status=status)
         if priority:
-            query = query.filter_by(priority=int(priority))
+            try:
+                query = query.filter_by(priority=int(priority))
+            except (TypeError, ValueError):
+                return jsonify({'error': 'priority 必须为数字'}), 400
         
         items = query.order_by(RequirementItem.identifier).all()
         

@@ -38,42 +38,39 @@
           </div>
         </el-tab-pane>
 
-        <el-tab-pane label="提醒规则" name="notifications">
+        <el-tab-pane label="专注与提醒" name="notifications">
           <div class="tab-content">
             <div class="section-header">
-              <h3>提醒设置</h3>
+              <h3>专注与休息偏好</h3>
             </div>
+            <el-alert
+              title="任务到期浏览器/邮件通知尚未接入通知调度，本页仅保存已生效的专注与休息偏好。"
+              type="info"
+              :closable="false"
+              show-icon
+              style="margin-bottom: 18px;"
+            />
 
-            <el-form label-width="120px" class="settings-form">
-              <el-form-item label="默认提醒时间">
-                <el-select v-model="notificationSettings.defaultReminderTime">
-                  <el-option label="截止前15分钟" :value="15" />
-                  <el-option label="截止前30分钟" :value="30" />
-                  <el-option label="截止前1小时" :value="60" />
-                  <el-option label="截止前2小时" :value="120" />
-                  <el-option label="截止前1天" :value="1440" />
-                </el-select>
+            <el-form label-width="140px" class="settings-form">
+              <el-form-item label="默认专注时长">
+                <el-input-number v-model="notificationSettings.pomodoroDuration" :min="5" :max="120" :step="5" />
+                <span class="setting-unit">分钟</span>
               </el-form-item>
-
-              <el-form-item label="浏览器通知">
-                <el-switch v-model="notificationSettings.browserEnabled" />
+              <el-form-item label="短休息时长">
+                <el-input-number v-model="notificationSettings.breakDuration" :min="1" :max="60" />
+                <span class="setting-unit">分钟</span>
               </el-form-item>
-
-              <el-form-item label="邮件通知">
-                <el-switch v-model="notificationSettings.emailEnabled" />
+              <el-form-item label="长休息时长">
+                <el-input-number v-model="notificationSettings.longBreakDuration" :min="5" :max="120" :step="5" />
+                <span class="setting-unit">分钟</span>
               </el-form-item>
-
-              <el-form-item label="通知时机">
-                <el-checkbox-group v-model="notificationSettings.notifyOn">
-                  <el-checkbox label="task_created">任务创建时</el-checkbox>
-                  <el-checkbox label="task_updated">任务更新时</el-checkbox>
-                  <el-checkbox label="task_completed">任务完成时</el-checkbox>
-                  <el-checkbox label="task_overdue">任务超时时</el-checkbox>
-                </el-checkbox-group>
+              <el-form-item label="连续工作提醒">
+                <el-input-number v-model="notificationSettings.workStreakAlert" :min="15" :max="240" :step="15" />
+                <span class="setting-unit">分钟</span>
               </el-form-item>
 
               <el-form-item>
-                <el-button type="primary" @click="saveNotificationSettings">保存设置</el-button>
+                <el-button type="primary" :loading="settingsSaving" @click="saveNotificationSettings">保存设置</el-button>
               </el-form-item>
             </el-form>
           </div>
@@ -139,45 +136,7 @@
 
         <el-tab-pane label="团队管理" name="team">
           <div class="tab-content">
-            <div class="section-header">
-              <h3>团队成员</h3>
-              <el-button type="primary" @click="showInviteDialog = true">
-                <el-icon><Plus /></el-icon>
-                邀请成员
-              </el-button>
-            </div>
-
-            <el-table :data="teamMembers" style="width: 100%">
-              <el-table-column prop="name" label="姓名" />
-              <el-table-column prop="email" label="邮箱" />
-              <el-table-column prop="role" label="角色">
-                <template #default="{ row }">
-                  <el-tag :type="roleTypeMap[row.role]">{{ row.role }}</el-tag>
-                </template>
-              </el-table-column>
-              <el-table-column prop="status" label="状态">
-                <template #default="{ row }">
-                  <el-tag :type="row.status === 'active' ? 'success' : 'info'">
-                    {{ row.status === 'active' ? '已激活' : '待激活' }}
-                  </el-tag>
-                </template>
-              </el-table-column>
-              <el-table-column label="操作" width="150">
-                <template #default="{ row }">
-                  <el-dropdown trigger="click">
-                    <el-button text size="small">
-                      <el-icon><MoreFilled /></el-icon>
-                    </el-button>
-                    <template #dropdown>
-                      <el-dropdown-menu>
-                        <el-dropdown-item @click="changeMemberRole(row)">修改角色</el-dropdown-item>
-                        <el-dropdown-item divided @click="removeMember(row)" type="danger">移除</el-dropdown-item>
-                      </el-dropdown-menu>
-                    </template>
-                  </el-dropdown>
-                </template>
-              </el-table-column>
-            </el-table>
+            <el-empty description="个人计划为私人工作区，团队邀请与成员协作尚未开放" />
           </div>
         </el-tab-pane>
       </el-tabs>
@@ -230,31 +189,14 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="showInviteDialog" title="邀请成员" width="400px">
-      <el-form :model="inviteForm" label-width="80px">
-        <el-form-item label="邮箱">
-          <el-input v-model="inviteForm.email" placeholder="请输入邮箱地址" />
-        </el-form-item>
-        <el-form-item label="角色">
-          <el-select v-model="inviteForm.role" placeholder="选择角色">
-            <el-option label="管理员" value="admin" />
-            <el-option label="成员" value="member" />
-            <el-option label="观察者" value="viewer" />
-          </el-select>
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="showInviteDialog = false">取消</el-button>
-        <el-button type="primary" @click="sendInvite">发送邀请</el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Edit, Delete, Calendar, MoreFilled } from '@element-plus/icons-vue'
+import { Plus, Edit, Delete, Calendar } from '@element-plus/icons-vue'
+import { apiService } from '@/services/api'
 
 const activeTab = ref('templates')
 
@@ -267,43 +209,22 @@ const templateForm = reactive({
   tasks: []
 })
 
-const showInviteDialog = ref(false)
-const inviteForm = reactive({
-  email: '',
-  role: 'member'
-})
-
-const templates = ref([
-  { id: 1, name: '每日工作模板', type: 'daily', taskCount: 5, description: '包含晨会、任务处理、日志等' },
-  { id: 2, name: '周计划模板', type: 'weekly', taskCount: 10, description: '本周主要工作安排' },
-  { id: 3, name: '项目启动模板', type: 'project', taskCount: 8, description: '新项目启动 checklist' }
-])
+const templates = ref([])
+const settingsSaving = ref(false)
 
 const notificationSettings = reactive({
-  defaultReminderTime: 60,
-  browserEnabled: true,
-  emailEnabled: false,
-  notifyOn: ['task_overdue', 'task_completed']
+  pomodoroDuration: 25,
+  breakDuration: 5,
+  longBreakDuration: 15,
+  workStreakAlert: 60
 })
 
-const icalLink = ref('webcal://topo-system.com/ical/user123')
-
-const teamMembers = ref([
-  { id: 1, name: '张三', email: 'zhangsan@example.com', role: 'admin', status: 'active' },
-  { id: 2, name: '李四', email: 'lisi@example.com', role: 'member', status: 'active' },
-  { id: 3, name: '王五', email: 'wangwu@example.com', role: 'viewer', status: 'pending' }
-])
+const icalLink = ref('日历订阅需后端提供带个人令牌的 iCal 地址，当前尚未开放')
 
 const typeMap = {
   daily: '日计划',
   weekly: '周计划',
   project: '项目'
-}
-
-const roleTypeMap = {
-  admin: 'danger',
-  member: 'primary',
-  viewer: 'info'
 }
 
 const addTemplateTask = () => {
@@ -321,121 +242,127 @@ const removeTemplateTask = (index) => {
 const editTemplate = (template) => {
   editingTemplate.value = template
   templateForm.name = template.name
-  templateForm.type = template.type
-  templateForm.description = template.description
-  templateForm.tasks = []
+  templateForm.type = template.template_type || template.type || 'daily'
+  templateForm.description = template.description || ''
+  templateForm.tasks = Array.isArray(template.tasks)
+    ? template.tasks.map(task => ({ ...task })) : []
   showTemplateDialog.value = true
 }
 
+const loadTemplates = async () => {
+  try {
+    const data = await apiService.personalPlan.getTemplates()
+    templates.value = (data?.templates || []).map(template => {
+      let tasks = []
+      try {
+        const raw = template.tasks_template
+        tasks = Array.isArray(raw) ? raw : (raw ? JSON.parse(raw) : [])
+      } catch (error) {
+        tasks = []
+      }
+      return { ...template, type: template.template_type, tasks, taskCount: tasks.length }
+    })
+  } catch (error) {
+    ElMessage.error(error.response?.data?.message || '加载模板失败')
+  }
+}
+
 const saveTemplate = async () => {
-  if (!templateForm.name) {
+  if (!templateForm.name.trim()) {
     ElMessage.warning('请输入模板名称')
     return
   }
 
+  const payload = {
+    name: templateForm.name.trim(),
+    description: templateForm.description,
+    template_type: templateForm.type,
+    tasks_template: templateForm.tasks.filter(task => task.title?.trim())
+  }
   try {
     if (editingTemplate.value) {
-      Object.assign(editingTemplate.value, templateForm)
+      await apiService.personalPlan.updateTemplate(editingTemplate.value.id, payload)
       ElMessage.success('模板已更新')
     } else {
-      templates.value.push({
-        id: Date.now(),
-        ...templateForm,
-        taskCount: templateForm.tasks.length
-      })
+      await apiService.personalPlan.createTemplate(payload)
       ElMessage.success('模板已创建')
     }
     showTemplateDialog.value = false
     editingTemplate.value = null
+    await loadTemplates()
   } catch (error) {
-    ElMessage.error('保存失败')
+    ElMessage.error(error.response?.data?.message || '保存失败')
   }
 }
 
 const deleteTemplate = async (template) => {
-  templates.value = templates.value.filter(t => t.id !== template.id)
-  ElMessage.success('模板已删除')
-}
-
-const applyTemplate = async (template) => {
-  ElMessage.success(`已应用模板：${template.name}`)
-}
-
-const saveNotificationSettings = async () => {
   try {
-    await new Promise(resolve => setTimeout(resolve, 500))
-    ElMessage.success('提醒设置已保存')
-  } catch (error) {
-    ElMessage.error('保存失败')
-  }
-}
-
-const copyICalLink = () => {
-  navigator.clipboard.writeText(icalLink.value)
-  ElMessage.success('链接已复制')
-}
-
-const copyCalendarSubscriptionLink = async (provider) => {
-  try {
-    await navigator.clipboard.writeText(icalLink.value)
-    ElMessage.success(`${provider} 订阅地址已复制，请在日历设置中添加此 iCal 链接`)
-  } catch (error) {
-    await ElMessageBox.alert(icalLink.value, `${provider} 订阅地址`, { confirmButtonText: '关闭' })
-  }
-}
-
-const connectGoogleCalendar = () => copyCalendarSubscriptionLink('Google Calendar')
-
-const connectOutlookCalendar = () => copyCalendarSubscriptionLink('Outlook Calendar')
-
-const sendInvite = async () => {
-  if (!inviteForm.email) {
-    ElMessage.warning('请输入邮箱地址')
-    return
-  }
-
-  try {
-    teamMembers.value.push({
-      id: Date.now(),
-      name: inviteForm.email.split('@')[0],
-      email: inviteForm.email,
-      role: inviteForm.role,
-      status: 'pending'
-    })
-    ElMessage.success('邀请已发送')
-    showInviteDialog.value = false
-    inviteForm.email = ''
-    inviteForm.role = 'member'
-  } catch (error) {
-    ElMessage.error('邀请失败')
-  }
-}
-
-const changeMemberRole = async (member) => {
-  try {
-    const { value } = await ElMessageBox.prompt(
-      '输入新角色：admin / member / viewer',
-      `修改 ${member.name} 的角色`,
-      {
-        inputValue: member.role,
-        inputValidator: (v) => ['admin', 'member', 'viewer'].includes(v) || '角色只能是 admin / member / viewer'
-      }
-    )
-    member.role = value
-    ElMessage.success('角色已更新')
+    await ElMessageBox.confirm(`确定删除模板「${template.name}」吗？`, '提示', { type: 'warning' })
+    await apiService.personalPlan.deleteTemplate(template.id)
+    ElMessage.success('模板已删除')
+    await loadTemplates()
   } catch (error) {
     if (error !== 'cancel' && error !== 'close') {
-      ElMessage.error('角色更新失败')
+      ElMessage.error(error.response?.data?.message || '删除失败')
     }
   }
 }
 
-const removeMember = async (member) => {
-  teamMembers.value = teamMembers.value.filter(m => m.id !== member.id)
-  ElMessage.success(`已移除 ${member.name}`)
+const applyTemplate = async (template) => {
+  try {
+    const data = await apiService.personalPlan.applyTemplate(
+      template.id, new Date().toISOString().slice(0, 10))
+    ElMessage.success(data?.message || `已应用模板：${template.name}`)
+  } catch (error) {
+    ElMessage.error(error.response?.data?.message || '应用模板失败')
+  }
 }
 
+const saveNotificationSettings = async () => {
+  settingsSaving.value = true
+  try {
+    const data = await apiService.personalPlan.updateSettings({
+      pomodoro_duration: notificationSettings.pomodoroDuration,
+      break_duration: notificationSettings.breakDuration,
+      long_break_duration: notificationSettings.longBreakDuration,
+      work_streak_alert: notificationSettings.workStreakAlert
+    })
+    applySettings(data)
+    ElMessage.success('专注设置已保存')
+  } catch (error) {
+    ElMessage.error(error.response?.data?.message || '保存失败')
+  } finally {
+    settingsSaving.value = false
+  }
+}
+
+const applySettings = data => {
+  if (!data) return
+  notificationSettings.pomodoroDuration = data.pomodoro_duration ?? 25
+  notificationSettings.breakDuration = data.break_duration ?? 5
+  notificationSettings.longBreakDuration = data.long_break_duration ?? 15
+  notificationSettings.workStreakAlert = data.work_streak_alert ?? 60
+}
+
+const loadSettings = async () => {
+  try {
+    applySettings(await apiService.personalPlan.getSettings())
+  } catch (error) {
+    console.error('加载个人设置失败:', error)
+  }
+}
+
+const notifyCalendarUnavailable = () => {
+  ElMessage.info('外部日历连接尚未开放；当前可使用系统内的个人计划日历')
+}
+
+const copyICalLink = notifyCalendarUnavailable
+const connectGoogleCalendar = notifyCalendarUnavailable
+const connectOutlookCalendar = notifyCalendarUnavailable
+
 onMounted(() => {
+  loadTemplates()
+  loadSettings()
 })
 </script>
 
@@ -480,6 +407,12 @@ onMounted(() => {
 
 .settings-form {
   max-width: 600px;
+}
+
+.setting-unit {
+  margin-left: 10px;
+  color: #909399;
+  font-size: 13px;
 }
 
 .sync-options {

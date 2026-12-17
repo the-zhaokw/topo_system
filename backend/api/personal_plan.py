@@ -5,8 +5,9 @@
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from datetime import datetime, timedelta
-from utils.time_utils import now_china
+from utils.time_utils import now_china, naive_now
 import logging
+import json
 import re
 
 personal_plan_bp = Blueprint('personal_plan', __name__, url_prefix='/personal-plan')
@@ -138,29 +139,47 @@ def create_task():
     try:
         from enhanced_app import PersonalTask
 
-        data = request.get_json()
-        content = data.get('content', '').strip()
+        data = request.get_json(silent=True) or {}
+        # 兼容智能解析的 content 与表单直接提交的 title。
+        content = str(data.get('content') or data.get('title') or '').strip()
 
         if not content:
             return jsonify({'success': False, 'message': '任务内容不能为空'}), 400
 
         parsed = parse_task_content(content)
+        scheduled_date = data.get('scheduled_date') or data.get('start_date') \
+            or parsed.get('scheduled_date')
+        due_date = data.get('due_date') or None
+        dependencies = data.get('dependencies') or []
+        if not isinstance(dependencies, list):
+            return jsonify({'success': False, 'message': '依赖任务必须为数组'}), 400
 
         task = PersonalTask(
             user_id=current_user_id,
-            title=parsed['title'],
+            title=data.get('title') or parsed['title'],
             description=data.get('description', parsed.get('description', '')),
-            status=PersonalTaskStatus.INBOX if not data.get('scheduled_date') else PersonalTaskStatus.TODO,
+            status=data.get('status') or (
+                PersonalTaskStatus.TODO if scheduled_date else PersonalTaskStatus.INBOX),
             priority=data.get('priority', parsed.get('priority', 'medium')),
-            quadrant=parsed.get('quadrant'),
-            scheduled_date=parsed.get('scheduled_date') or data.get('scheduled_date'),
-            scheduled_time=parsed.get('scheduled_time'),
-            estimated_minutes=parsed.get('estimated_minutes') or data.get('estimated_minutes'),
+            quadrant=data.get('quadrant', parsed.get('quadrant')),
+            scheduled_date=scheduled_date,
+            scheduled_time=data.get('scheduled_time') or parsed.get('scheduled_time'),
+            due_date=due_date,
+            estimated_minutes=data.get('estimated_minutes') or parsed.get('estimated_minutes'),
+            actual_minutes=data.get('actual_minutes'),
             tags=','.join(parsed.get('tags', [])) if parsed.get('tags') else (data.get('tags', '')),
+            dependencies=json.dumps(dependencies, ensure_ascii=False),
+            is_pinned=bool(data.get('is_pinned', False)),
             is_habit=data.get('is_habit', False),
             habit_frequency=data.get('habit_frequency'),
+            reminder_config=json.dumps(data['reminder_config'], ensure_ascii=False)
+            if isinstance(data.get('reminder_config'), dict) else None,
             source=data.get('source', 'manual')
         )
+        if data.get('completed') or data.get('status') == PersonalTaskStatus.DONE:
+            task.completed = True
+            task.progress = 100
+            task.completed_at = naive_now()
 
         db.session.add(task)
         db.session.commit()
@@ -226,7 +245,9 @@ def update_task(task_id):
         if not task:
             return jsonify({'success': False, 'message': '任务不存在'}), 404
 
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
+        if not data:
+            return jsonify({'success': False, 'message': '缺少更新内容'}), 400
 
         if 'title' in data:
             task.title = data['title']
@@ -234,22 +255,49 @@ def update_task(task_id):
             task.description = data['description']
         if 'status' in data:
             task.status = data['status']
-            if data['status'] == PersonalTaskStatus.DONE and not task.completed_at:
-                task.completed_at = now_china()
+            if data['status'] == PersonalTaskStatus.DONE:
+                task.completed = True
+                task.progress = 100
+                task.completed_at = task.completed_at or naive_now()
+            elif data['status'] in (PersonalTaskStatus.TODO, PersonalTaskStatus.IN_PROGRESS):
+                task.completed = False
+                task.completed_at = None
+        if 'completed' in data:
+            task.completed = bool(data['completed'])
+            if task.completed:
+                task.status = PersonalTaskStatus.DONE
+                task.progress = 100
+                task.completed_at = task.completed_at or naive_now()
+            elif task.status == PersonalTaskStatus.DONE:
+                task.status = PersonalTaskStatus.TODO
+                task.completed_at = None
+        if 'progress' in data:
+            task.progress = max(0, min(100, int(data['progress'] or 0)))
         if 'priority' in data:
             task.priority = data['priority']
         if 'quadrant' in data:
             task.quadrant = data['quadrant']
-        if 'scheduled_date' in data:
-            task.scheduled_date = data['scheduled_date']
+        if 'scheduled_date' in data or 'start_date' in data:
+            task.scheduled_date = data.get('scheduled_date') or data.get('start_date')
         if 'scheduled_time' in data:
             task.scheduled_time = data['scheduled_time']
+        if 'due_date' in data:
+            task.due_date = data['due_date'] or None
         if 'estimated_minutes' in data:
             task.estimated_minutes = data['estimated_minutes']
         if 'actual_minutes' in data:
             task.actual_minutes = data['actual_minutes']
         if 'tags' in data:
-            task.tags = data['tags'] if isinstance(data['tags'], str) else ','.join(data['tags'])
+            task.tags = data['tags'] if isinstance(data['tags'], str) else ','.join(data['tags'] or [])
+        if 'dependencies' in data:
+            if not isinstance(data['dependencies'], list):
+                return jsonify({'success': False, 'message': '依赖任务必须为数组'}), 400
+            task.dependencies = json.dumps(data['dependencies'], ensure_ascii=False)
+        if 'is_pinned' in data:
+            task.is_pinned = bool(data['is_pinned'])
+        if 'reminder_config' in data:
+            task.reminder_config = json.dumps(data['reminder_config'], ensure_ascii=False) \
+                if isinstance(data['reminder_config'], dict) else None
         if 'is_habit' in data:
             task.is_habit = data['is_habit']
         if 'habit_frequency' in data:
@@ -433,7 +481,7 @@ def start_task():
             return jsonify({'success': False, 'message': '任务不存在'}), 404
 
         task.status = PersonalTaskStatus.IN_PROGRESS
-        task.started_at = now_china()
+        task.started_at = naive_now()
 
         db.session.commit()
 
@@ -475,7 +523,7 @@ def complete_task():
             return jsonify({'success': False, 'message': '任务不存在'}), 404
 
         task.status = PersonalTaskStatus.DONE
-        task.completed_at = now_china()
+        task.completed_at = naive_now()
 
         if actual_minutes:
             task.actual_minutes = actual_minutes
@@ -485,7 +533,7 @@ def complete_task():
             record = HabitRecord(
                 user_id=current_user_id,
                 task_id=task.id,
-                completed_date=now_china().date(),
+                completed_date=naive_now().date(),
                 duration_minutes=actual_minutes or task.estimated_minutes
             )
             db.session.add(record)
@@ -661,19 +709,23 @@ def start_focus():
     current_user_id = get_jwt_identity()
 
     try:
-        from enhanced_app import FocusSession
+        from enhanced_app import FocusSession, PersonalTask
 
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
         task_id = data.get('task_id')
         focus_type = data.get('focus_type', 'pomodoro')
         duration = 25 if focus_type == 'pomodoro' else data.get('duration', 25)
+        if task_id is not None:
+            task = PersonalTask.query.filter_by(id=task_id, user_id=current_user_id).first()
+            if not task:
+                return jsonify({'success': False, 'message': '关联任务不存在或无权访问'}), 404
 
         session = FocusSession(
             user_id=current_user_id,
             task_id=task_id,
             focus_type=focus_type,
             planned_duration=duration,
-            started_at=now_china()
+            started_at=naive_now()
         )
 
         db.session.add(session)
@@ -704,7 +756,7 @@ def end_focus():
     try:
         from enhanced_app import FocusSession
 
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
         session_id = data.get('session_id')
         completed = data.get('completed', True)
 
@@ -716,17 +768,22 @@ def end_focus():
         if not session:
             return jsonify({'success': False, 'message': '专注会话不存在'}), 404
 
-        session.ended_at = now_china()
-        session.actual_duration = int((session.ended_at - session.started_at).total_seconds() / 60)
+        session.ended_at = naive_now()
+        started_at = session.started_at
+        if started_at and started_at.tzinfo is not None:
+            started_at = started_at.replace(tzinfo=None)
+        elapsed_seconds = max(0, (session.ended_at - started_at).total_seconds()) if started_at else 0
+        session.actual_duration = int(elapsed_seconds / 60)
         session.completed = completed
 
         if session.task_id and completed:
             from enhanced_app import PersonalTask
-            task = PersonalTask.query.get(session.task_id)
+            task = PersonalTask.query.filter_by(
+                id=session.task_id, user_id=current_user_id).first()
             if task and task.status != PersonalTaskStatus.DONE:
                 if session.actual_duration >= session.planned_duration * 0.5:
                     task.status = PersonalTaskStatus.DONE
-                    task.completed_at = now_china()
+                    task.completed_at = naive_now()
                     task.actual_minutes = (task.actual_minutes or 0) + session.actual_duration
 
         db.session.commit()
@@ -757,7 +814,7 @@ def get_focus_stats():
         from enhanced_app import FocusSession
 
         days = int(request.args.get('days', 7))
-        start_date = now_china() - timedelta(days=days)
+        start_date = naive_now() - timedelta(days=days)
 
         sessions = FocusSession.query.filter(
             FocusSession.user_id == current_user_id,
@@ -839,16 +896,31 @@ def check_in_habit():
     current_user_id = get_jwt_identity()
 
     try:
-        from enhanced_app import HabitRecord
+        from enhanced_app import HabitRecord, PersonalTask
 
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
         task_id = data.get('task_id')
         duration = data.get('duration')
+        if task_id is not None:
+            task = PersonalTask.query.filter_by(id=task_id, user_id=current_user_id).first()
+            if not task:
+                return jsonify({'success': False, 'message': '关联任务不存在或无权访问'}), 404
+
+        today = naive_now().date()
+        record = HabitRecord.query.filter_by(
+            user_id=current_user_id, task_id=task_id, completed_date=today
+        ).first()
+        if record:
+            return jsonify({
+                'success': True,
+                'data': record.to_dict(),
+                'message': '今天已经打卡过了'
+            })
 
         record = HabitRecord(
             user_id=current_user_id,
             task_id=task_id,
-            completed_date=now_china().date(),
+            completed_date=today,
             duration_minutes=duration
         )
 
@@ -880,7 +952,7 @@ def get_daily_stats():
     try:
         from enhanced_app import PersonalTask, FocusSession
 
-        date = request.args.get('date', now_china().strftime('%Y-%m-%d'))
+        date = request.args.get('date', naive_now().strftime('%Y-%m-%d'))
 
         tasks = PersonalTask.query.filter(
             PersonalTask.user_id == current_user_id,
@@ -931,9 +1003,20 @@ def get_weekly_stats():
     try:
         from enhanced_app import PersonalTask, FocusSession
 
-        today = now_china().date()
-        week_start = today - timedelta(days=today.weekday())
-        week_end = week_start + timedelta(days=6)
+        today = naive_now().date()
+        default_start = today - timedelta(days=today.weekday())
+        default_end = default_start + timedelta(days=6)
+        start_arg = request.args.get('start_date') or request.args.get('date_from')
+        end_arg = request.args.get('end_date') or request.args.get('date_to')
+        try:
+            week_start = datetime.strptime(start_arg, '%Y-%m-%d').date() if start_arg else default_start
+            week_end = datetime.strptime(end_arg, '%Y-%m-%d').date() if end_arg else default_end
+        except ValueError:
+            return jsonify({'success': False, 'message': '日期格式必须为 YYYY-MM-DD'}), 400
+        if week_end < week_start:
+            return jsonify({'success': False, 'message': '结束日期不能早于开始日期'}), 400
+        if (week_end - week_start).days > 366:
+            return jsonify({'success': False, 'message': '统计区间不能超过367天'}), 400
 
         tasks = PersonalTask.query.filter(
             PersonalTask.user_id == current_user_id,
@@ -945,7 +1028,39 @@ def get_weekly_stats():
         total = len(tasks)
         completion_rate = (completed / total * 100) if total > 0 else 0
 
-        overdue = sum(1 for t in tasks if t.status != PersonalTaskStatus.DONE and t.scheduled_date and datetime.strptime(t.scheduled_date, '%Y-%m-%d').date() < today)
+        overdue_tasks = [
+            t for t in tasks
+            if t.status != PersonalTaskStatus.DONE and t.scheduled_date
+            and datetime.strptime(str(t.scheduled_date)[:10], '%Y-%m-%d').date() < today
+        ]
+        overdue = len(overdue_tasks)
+        overdue_days = [
+            (today - datetime.strptime(str(t.scheduled_date)[:10], '%Y-%m-%d').date()).days
+            for t in overdue_tasks
+        ]
+        avg_overdue_days = round(sum(overdue_days) / len(overdue_days), 1) if overdue_days else 0
+
+        planned_minutes = sum(t.estimated_minutes or 0 for t in tasks)
+        actual_minutes = sum(
+            t.actual_minutes or t.estimated_minutes or 0 for t in tasks
+        )
+        planned_hours = round(planned_minutes / 60, 1)
+        actual_hours = round(actual_minutes / 60, 1)
+        deviation = round(
+            (actual_minutes - planned_minutes) / planned_minutes * 100, 1
+        ) if planned_minutes else 0
+
+        daily = []
+        day_count = (week_end - week_start).days + 1
+        for offset in range(day_count):
+            day = week_start + timedelta(days=offset)
+            day_tasks = [t for t in tasks if str(t.scheduled_date)[:10] == day.strftime('%Y-%m-%d')]
+            daily.append({
+                'date': day.strftime('%Y-%m-%d'),
+                'label': day.strftime('%m-%d'),
+                'planned_hours': round(sum(t.estimated_minutes or 0 for t in day_tasks) / 60, 1),
+                'actual_hours': round(sum(t.actual_minutes or t.estimated_minutes or 0 for t in day_tasks) / 60, 1),
+            })
 
         by_type = {}
         for task in tasks:
@@ -975,7 +1090,14 @@ def get_weekly_stats():
                 'tasks_total': total,
                 'tasks_completed': completed,
                 'tasks_overdue': overdue,
+                'overdue_count': overdue,
+                'avg_overdue_days': avg_overdue_days,
                 'completion_rate': round(completion_rate, 1),
+                'completionRate': round(completion_rate, 1),
+                'planned_hours': planned_hours,
+                'actual_hours': actual_hours,
+                'deviation': deviation,
+                'daily': daily,
                 'total_focus_minutes': total_focus_minutes,
                 'by_type': by_type,
                 'achievement': achievement
@@ -1092,7 +1214,7 @@ def parse_task_content(content):
             break
 
     if '明天下午' in content or '明天上午' in content or '明天' in content:
-        tomorrow = now_china().date() + timedelta(days=1)
+        tomorrow = naive_now().date() + timedelta(days=1)
         result['scheduled_date'] = tomorrow.strftime('%Y-%m-%d')
         if '下午' in content:
             result['scheduled_time'] = '14:00'
@@ -1147,7 +1269,7 @@ def calculate_streak(records):
 
     sorted_records = sorted(records, key=lambda x: x.completed_date, reverse=True)
     streak = 0
-    expected_date = now_china().date()
+    expected_date = naive_now().date()
 
     for record in sorted_records:
         record_date = record.completed_date if isinstance(record.completed_date, datetime) else record.completed_date
@@ -1241,13 +1363,21 @@ def get_dashboard_data():
             PersonalTask.scheduled_date == today
         ).all()
 
-        today_completed = sum(1 for t in today_tasks if t.completed or t.status == 'done')
+        today_completed_tasks = [t for t in today_tasks if t.completed or t.status == 'done']
+        today_completed = len(today_completed_tasks)
         today_total = len(today_tasks)
+        unscheduled_tasks = PersonalTask.query.filter(
+            PersonalTask.user_id == current_user_id,
+            PersonalTask.status.in_(['todo', 'in_progress']),
+            (PersonalTask.scheduled_date == None) | (PersonalTask.scheduled_date == '')
+        ).order_by(PersonalTask.created_at.desc()).limit(10).all()
 
         return jsonify({
             'success': True,
             'data': {
                 'top_three_tasks': top_tasks,
+                'unscheduled_tasks': [t.to_dict() for t in unscheduled_tasks],
+                'today_completed_tasks': [t.to_dict() for t in today_completed_tasks[:10]],
                 'overdue_count': len(overdue_tasks),
                 'overdue_tasks': [t.to_dict() for t in overdue_tasks[:5]],
                 'at_risk_count': len(at_risk_tasks),
@@ -1389,11 +1519,11 @@ def batch_update_tasks():
             if action == 'complete':
                 task.status = 'done'
                 task.completed = True
-                task.completed_at = now_china()
+                task.completed_at = naive_now()
                 task.progress = 100
             elif action == 'start':
                 task.status = 'in_progress'
-                task.started_at = now_china()
+                task.started_at = naive_now()
             elif action == 'cancel':
                 task.status = 'cancelled'
             elif action == 'update':
@@ -1457,7 +1587,7 @@ def toggle_task_complete(task_id):
         if task.completed:
             task.status = 'done'
             task.progress = 100
-            task.completed_at = now_china()
+            task.completed_at = naive_now()
         else:
             task.status = 'todo'
             task.progress = 0
@@ -1517,7 +1647,7 @@ def update_task_progress(task_id):
         if progress >= 100:
             task.status = 'done'
             task.completed = True
-            task.completed_at = now_china()
+            task.completed_at = naive_now()
         elif progress > 0 and task.status == 'todo':
             task.status = 'in_progress'
 
@@ -1731,7 +1861,7 @@ def apply_template(template_id):
             return jsonify({'success': False, 'message': '模板不存在'}), 404
 
         data = request.get_json()
-        base_date = data.get('date', now_china().strftime('%Y-%m-%d'))
+        base_date = data.get('date', naive_now().strftime('%Y-%m-%d'))
 
         tasks_template = json.loads(template.tasks_template)
         created_tasks = []

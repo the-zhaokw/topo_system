@@ -125,7 +125,7 @@
           <h3>进度预警</h3>
         </div>
         <div class="card-content warnings-content">
-          <div class="warning-item overdue" @click="$emit('go-to-overdue')">
+          <div class="warning-item overdue" @click="$emit('go-to-overdue'); goToTasks({ overdue: 1 })">
             <div class="warning-icon">
               <el-icon><Clock /></el-icon>
             </div>
@@ -136,7 +136,7 @@
             <el-icon class="arrow"><ArrowRight /></el-icon>
           </div>
 
-          <div class="warning-item at-risk" @click="$emit('go-to-at-risk')">
+          <div class="warning-item at-risk" @click="$emit('go-to-at-risk'); goToTasks({ today_due: 1 })">
             <div class="warning-icon">
               <el-icon><Warning /></el-icon>
             </div>
@@ -268,6 +268,8 @@ import {
   CircleCheck, Timer
 } from '@element-plus/icons-vue'
 import { apiService } from '@/services/api'
+import { useUserStore } from '@/stores/user'
+import { useRouter } from 'vue-router'
 
 const props = defineProps({
   topTasks: { type: Array, default: () => [] },
@@ -280,10 +282,37 @@ const props = defineProps({
 
 const emit = defineEmits(['refresh', 'toggle-complete', 'edit-task', 'go-to-overdue', 'go-to-at-risk'])
 
-const userName = ref('用户')
+const userStore = useUserStore()
+const router = useRouter()
+const userName = computed(() => {
+  const user = userStore.currentUser
+  return user?.first_name || user?.username || '用户'
+})
 const currentDate = ref('')
-const weather = ref('晴 26°C')
+const weather = ref('')
 const motivationQuote = ref('')
+const dashboardData = ref(null)
+
+const topTasks = computed(() => props.topTasks.length
+  ? props.topTasks : (dashboardData.value?.top_three_tasks || []))
+const unscheduledTasks = computed(() => props.unscheduledTasks.length
+  ? props.unscheduledTasks : (dashboardData.value?.unscheduled_tasks || []))
+const overdueTasks = computed(() => props.overdueTasks.length
+  ? props.overdueTasks : (dashboardData.value?.overdue_tasks || []))
+const atRiskTasks = computed(() => props.atRiskTasks.length
+  ? props.atRiskTasks : (dashboardData.value?.at_risk_tasks || []))
+const todayCompleted = computed(() => props.todayCompleted.length
+  ? props.todayCompleted : (dashboardData.value?.today_completed_tasks || []))
+const weekStats = computed(() => {
+  if (Object.keys(props.weekStats).length) return props.weekStats
+  const stats = dashboardData.value?.today_stats || {}
+  return {
+    total: stats.total || 0,
+    completed: stats.completed || 0,
+    overdue: dashboardData.value?.overdue_count || 0,
+    completionRate: stats.completion_rate || 0
+  }
+})
 
 const timeScale = ref('30min')
 const timelineHours = computed(() => {
@@ -344,10 +373,16 @@ const addTopTask = async () => {
     ElMessage.warning('请选择任务')
     return
   }
-  // 这里应该调用API添加置顶任务
-  ElMessage.success('已添加置顶任务')
-  showAddTopTask.value = false
-  emit('refresh')
+  try {
+    await apiService.personalPlan.updateTask(topTaskForm.value.taskId, { is_pinned: true })
+    ElMessage.success('已添加置顶任务')
+    showAddTopTask.value = false
+    topTaskForm.value.taskId = null
+    await loadDashboard()
+    emit('refresh')
+  } catch (error) {
+    ElMessage.error(error.response?.data?.message || '添加置顶任务失败')
+  }
 }
 
 const submitReview = async () => {
@@ -401,6 +436,16 @@ const loadReviewableTasks = async () => {
   }
 }
 
+const loadDashboard = async () => {
+  try {
+    dashboardData.value = await apiService.personalPlan.getDashboardData()
+  } catch (error) {
+    console.error('加载工作台数据失败:', error)
+  }
+}
+
+const goToTasks = query => router.push({ path: '/personal-plan/plans', query })
+
 onMounted(() => {
   const now = new Date()
   currentDate.value = now.toLocaleDateString('zh-CN', {
@@ -412,10 +457,7 @@ onMounted(() => {
 
   motivationQuote.value = quotes[Math.floor(Math.random() * quotes.length)]
 
-  // 获取用户信息
-  const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}')
-  userName.value = userInfo.name || userInfo.username || '用户'
-
+  loadDashboard()
   loadAvailableTopTasks()
   loadReviewableTasks()
 })

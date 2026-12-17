@@ -231,9 +231,9 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column prop="createdAt" label="创建时间" width="180" align="center">
+          <el-table-column prop="created_at" label="创建时间" width="180" align="center">
             <template #default="{ row }">
-              <span class="time-text">{{ row.createdAt }}</span>
+              <span class="time-text">{{ formatDate(row.created_at) }}</span>
             </template>
           </el-table-column>
           <el-table-column label="操作" width="180" align="center" fixed="right">
@@ -261,6 +261,7 @@ import * as echarts from 'echarts'
 import bugStatisticsService from '@/services/bugStatisticsService'
 import { apiService } from '@/services/api.js'
 import { useUserStore } from '@/stores/user'
+import { formatDate } from '@/utils/dateUtils'
 import { 
   DataLine, 
   DocumentChecked, 
@@ -340,8 +341,8 @@ export default {
       if (!checkAuth()) return
       
       try {
-        const response = await apiService.projects.getList()
-        projects.value = response.data || []
+        const response = await apiService.projects.getList({ page: 1, per_page: 100 })
+        projects.value = response.projects || response.items || []
       } catch (error) {
         console.error('加载项目列表失败:', error)
         ElMessage.error('加载项目列表失败')
@@ -381,11 +382,15 @@ export default {
         }
         
         const response = await bugStatisticsService.generateCustomReport(params)
+        if (!response.success) {
+          ElMessage.error(response.message || '生成报表失败')
+          return
+        }
         reportData.value = response.data
-        
+
         await nextTick()
         renderCharts()
-        
+
         ElMessage.success('报表生成成功')
       } catch (error) {
         console.error('生成报表失败:', error)
@@ -413,7 +418,12 @@ export default {
       })
     }
 
+    const handleResize = () => {
+      chartInstances.value.forEach(instance => instance.resize())
+    }
+
     onUnmounted(() => {
+      window.removeEventListener('resize', handleResize)
       chartInstances.value.forEach(instance => instance.dispose())
       chartInstances.value = []
     })
@@ -432,7 +442,19 @@ export default {
           charts: reportConfig.charts
         }
         
-        await bugStatisticsService.exportCustomReport(params)
+        const response = await bugStatisticsService.exportCustomReport(params)
+        if (!response.success || !(response.data instanceof Blob)) {
+          ElMessage.error(response.message || '导出报表失败')
+          return
+        }
+        const url = URL.createObjectURL(response.data)
+        const link = document.createElement('a')
+        link.href = url
+        link.download = `自定义报表-${new Date().toISOString().slice(0, 10)}.xlsx`
+        document.body.appendChild(link)
+        link.click()
+        document.body.removeChild(link)
+        setTimeout(() => URL.revokeObjectURL(url), 1000)
         ElMessage.success('报表导出成功')
       } catch (error) {
         console.error('导出报表失败:', error)
@@ -450,9 +472,13 @@ export default {
           config: { ...reportConfig }
         }
         
-        await bugStatisticsService.saveReportTemplate(template)
+        const response = await bugStatisticsService.saveReportTemplate(template)
+        if (!response.success) {
+          ElMessage.error(response.message || '保存模板失败')
+          return
+        }
         ElMessage.success('模板保存成功')
-        loadTemplates()
+        await loadTemplates()
       } catch (error) {
         console.error('保存模板失败:', error)
         ElMessage.error('保存模板失败')
@@ -465,7 +491,8 @@ export default {
       
       try {
         const response = await bugStatisticsService.getReportTemplates()
-        templates.value = response.data || []
+        const data = response.data
+        templates.value = Array.isArray(data) ? data : (data?.templates || [])
       } catch (error) {
         console.error('加载模板失败:', error)
       }
@@ -473,7 +500,15 @@ export default {
     
     // 加载模板配置
     const loadTemplate = (template) => {
-      Object.assign(reportConfig, template.config)
+      const config = template?.config && typeof template.config === 'object' ? template.config : {}
+      Object.assign(reportConfig, config)
+      reportConfig.name = config.name || template.name || ''
+      if (!Array.isArray(reportConfig.dateRange)) reportConfig.dateRange = []
+      if (!Array.isArray(reportConfig.projectIds)) reportConfig.projectIds = []
+      if (!Array.isArray(reportConfig.statuses)) reportConfig.statuses = []
+      if (!Array.isArray(reportConfig.charts) || reportConfig.charts.length === 0) {
+        reportConfig.charts = [{ type: 'line', title: '', dimension: 'trend' }]
+      }
       ElMessage.success('模板加载成功')
     }
     
@@ -488,9 +523,13 @@ export default {
           type: 'warning'
         })
         
-        await bugStatisticsService.deleteReportTemplate(templateId)
+        const response = await bugStatisticsService.deleteReportTemplate(templateId)
+        if (!response.success) {
+          ElMessage.error(response.message || '删除模板失败')
+          return
+        }
         ElMessage.success('模板删除成功')
-        loadTemplates()
+        await loadTemplates()
       } catch (error) {
         if (error !== 'cancel') {
           console.error('删除模板失败:', error)
@@ -500,6 +539,7 @@ export default {
     }
     
     onMounted(() => {
+      window.addEventListener('resize', handleResize)
       loadProjects()
       loadTemplates()
     })
@@ -517,7 +557,8 @@ export default {
       exportReport,
       saveTemplate,
       loadTemplate,
-      deleteTemplate
+      deleteTemplate,
+      formatDate
     }
   }
 }

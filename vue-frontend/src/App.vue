@@ -8,22 +8,22 @@
       </div>
     </div>
 
-    <!-- 登录页面 -->
-    <router-view v-if="!isInitializing && isRouteReady && $route.path === '/login'" />
+    <!-- 登录页与独立工作区（如个人计划）不套用主系统导航 -->
+    <router-view v-if="!isInitializing && isRouteReady && ($route.path === '/login' || $route.meta.standalone)" />
 
     <!-- 移动端菜单 -->
     <MobileMenu
-      v-if="!isInitializing && isRouteReady && $route.path !== '/login'"
+      v-if="!isInitializing && isRouteReady && $route.path !== '/login' && !$route.meta.standalone"
       :is-mobile="isMobile"
       :is-menu-open="isMenuOpen"
       @close="closeMenu"
     />
 
     <!-- 移动端底部 Tab 栏 -->
-    <MobileTabBar v-if="!isInitializing && isRouteReady && $route.path !== '/login' && isMobile" />
+    <MobileTabBar v-if="!isInitializing && isRouteReady && $route.path !== '/login' && !$route.meta.standalone && isMobile" />
 
     <!-- 桌面端布局 -->
-    <el-container v-if="!isInitializing && isRouteReady && $route.path !== '/login'" class="app-container" :class="{ 'mobile-layout': isMobile }">
+    <el-container v-if="!isInitializing && isRouteReady && $route.path !== '/login' && !$route.meta.standalone" class="app-container" :class="{ 'mobile-layout': isMobile }">
       <!-- 侧边栏导航（仅桌面端显示） -->
       <el-aside v-if="!isMobile" width="260px" class="sidebar">
         <div class="logo">

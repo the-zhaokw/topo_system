@@ -167,7 +167,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, computed } from 'vue'
+import { ref, reactive, onMounted, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   List, Check, PieChart, Clock, Timer, TrendCharts, Warning, Calendar,
@@ -193,32 +193,34 @@ const metrics = reactive({
 
 const weeklyReport = ref('')
 
-const tagDistribution = ref([
-  { name: '高优先级', hours: 12, percentage: 30 },
-  { name: '开发', hours: 20, percentage: 50 },
-  { name: '沟通', hours: 5, percentage: 12.5 },
-  { name: '文档', hours: 3, percentage: 7.5 }
-])
+const tagDistribution = ref([])
 
-const barData = ref({
-  planned: [8, 10, 12, 6, 8, 10, 4],
-  actual: [7, 12, 10, 8, 6, 14, 5],
-  labels: ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
-})
+const barData = ref({ planned: [], actual: [], labels: [] })
 
 const loadReviewData = async () => {
   try {
     let dateFrom, dateTo
 
+    const formatLocalDate = date => {
+      const year = date.getFullYear()
+      const month = String(date.getMonth() + 1).padStart(2, '0')
+      const day = String(date.getDate()).padStart(2, '0')
+      return `${year}-${month}-${day}`
+    }
+
     if (dateRangeType.value === 'week') {
       const now = new Date()
-      const dayOfWeek = now.getDay()
-      dateFrom = new Date(now.setDate(now.getDate() - dayOfWeek + 1)).toISOString().split('T')[0]
-      dateTo = new Date(now.setDate(now.getDate() + 6)).toISOString().split('T')[0]
+      const dayOfWeek = now.getDay() || 7
+      const start = new Date(now)
+      start.setDate(now.getDate() - dayOfWeek + 1)
+      const end = new Date(start)
+      end.setDate(start.getDate() + 6)
+      dateFrom = formatLocalDate(start)
+      dateTo = formatLocalDate(end)
     } else if (dateRangeType.value === 'month') {
       const now = new Date()
-      dateFrom = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0]
-      dateTo = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().split('T')[0]
+      dateFrom = formatLocalDate(new Date(now.getFullYear(), now.getMonth(), 1))
+      dateTo = formatLocalDate(new Date(now.getFullYear(), now.getMonth() + 1, 0))
     } else if (customDateRange.value) {
       dateFrom = customDateRange.value[0]
       dateTo = customDateRange.value[1]
@@ -230,28 +232,38 @@ const loadReviewData = async () => {
     })
 
     Object.assign(metrics, {
-      total: data.total || 0,
-      completed: data.completed || 0,
-      completionRate: data.completionRate || 0,
+      total: data.tasks_total ?? data.total ?? 0,
+      completed: data.tasks_completed ?? data.completed ?? 0,
+      completionRate: data.completionRate ?? data.completion_rate ?? 0,
       plannedHours: data.planned_hours || 0,
       actualHours: data.actual_hours || 0,
       deviation: data.deviation || 0,
-      overdueCount: data.overdue_count || 0,
+      overdueCount: data.overdue_count ?? data.tasks_overdue ?? 0,
       avgOverdueDays: data.avg_overdue_days || 0
     })
+    const daily = Array.isArray(data.daily) ? data.daily : []
+    barData.value = {
+      labels: daily.map(item => item.label || item.date),
+      planned: daily.map(item => item.planned_hours || 0),
+      actual: daily.map(item => item.actual_hours || 0)
+    }
+    const byType = data.by_type && typeof data.by_type === 'object' ? data.by_type : {}
+    const tags = Object.entries(byType).map(([name, value]) => ({
+      name: name || '未分类',
+      hours: Math.round(((value.minutes || 0) / 60) * 10) / 10
+    })).filter(item => item.hours > 0)
+    const totalMinutes = tags.reduce((sum, item) => sum + item.hours, 0)
+    tagDistribution.value = tags.map(item => ({
+      ...item,
+      percentage: totalMinutes ? Math.round(item.hours / totalMinutes * 1000) / 10 : 0
+    }))
 
     generateWeeklyReport()
+    await nextTick()
+    initCharts()
   } catch (error) {
     console.error('加载复盘数据失败:', error)
-    metrics.total = 15
-    metrics.completed = 12
-    metrics.completionRate = 80
-    metrics.plannedHours = 40
-    metrics.actualHours = 45
-    metrics.deviation = 12.5
-    metrics.overdueCount = 2
-    metrics.avgOverdueDays = 1.5
-    generateWeeklyReport()
+    ElMessage.error(error.response?.data?.error || error.response?.data?.message || '加载复盘数据失败')
   }
 }
 
@@ -260,32 +272,27 @@ const generateWeeklyReport = () => {
   const totalTasks = metrics.total
   const completionRate = metrics.completionRate
 
-  const completedList = ['完成了后端API开发', '完成了前端页面重构', '修复了3个线上Bug']
-  const pendingList = ['等待产品评审', '文档待完善']
-
-  weeklyReport.value = `本周工作总结
+  weeklyReport.value = `工作总结
 
 一、任务完成情况
-本周计划任务 ${totalTasks} 项，实际完成 ${completedTasks} 项，完成率 ${completionRate}%。
+当前区间计划任务 ${totalTasks} 项，已完成 ${completedTasks} 项，完成率 ${completionRate}%。
 
-二、已完成工作
-${completedList.map((item, i) => `${i + 1}. ${item}`).join('\n')}
+二、已完成工作（请补充具体事项）
 
-三、未完成原因
-${pendingList.map((item, i) => `${i + 1}. ${item}`).join('\n')}
+
+三、未完成原因（请补充）
+
 
 四、工时统计
 计划工时：${metrics.plannedHours}小时
 实际耗时：${metrics.actualHours}小时
 偏差：${metrics.deviation >= 0 ? '+' : ''}${metrics.deviation}%
 
-五、下周计划
-1. 继续推进项目开发
-2. 完成剩余功能模块
-3. 准备下周评审材料
+五、下周计划（请补充）
+
 
 六、风险与问题
-${metrics.overdueCount > 0 ? `有 ${metrics.overdueCount} 个任务延期，平均延期 ${metrics.avgOverdueDays} 天，需要加强进度管理。` : '暂无明显风险。'}
+${metrics.overdueCount > 0 ? `有 ${metrics.overdueCount} 个任务延期，平均延期 ${metrics.avgOverdueDays} 天，需要加强进度管理。` : '当前筛选区间暂无延期任务。'}
 `
 }
 
@@ -356,13 +363,21 @@ const exportMarkdown = () => {
 
 const initCharts = () => {
   if (barChartRef.value) {
+    const hasBarData = barData.value.planned.some(value => value > 0) ||
+      barData.value.actual.some(value => value > 0)
+    if (!hasBarData) {
+      barChartRef.value.innerHTML = '<div class="chart-empty">当前区间暂无工时数据</div>'
+      return
+    }
+    const maxHours = Math.max(1, ...barData.value.planned, ...barData.value.actual)
+    const barHeight = value => Math.max(value > 0 ? 4 : 0, Math.round(value / maxHours * 140))
     barChartRef.value.innerHTML = `
-      <div style="display: flex; align-items: flex-end; justify-content: space-around; height: 200px; padding: 20px;">
+      <div style="display: flex; align-items: flex-end; justify-content: space-around; height: 200px; padding: 20px; overflow-x: auto;">
         ${barData.value.labels.map((label, i) => `
-          <div style="display: flex; flex-direction: column; align-items: center; gap: 8px;">
+          <div style="display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 42px;">
             <div style="display: flex; gap: 4px; align-items: flex-end; height: 160px;">
-              <div style="width: 24px; background: #409EFF; border-radius: 4px 4px 0 0; height: ${barData.value.planned[i] * 12}px;"></div>
-              <div style="width: 24px; background: #67c23a; border-radius: 4px 4px 0 0; height: ${barData.value.actual[i] * 12}px;"></div>
+              <div title="计划 ${barData.value.planned[i]} 小时" style="width: 18px; background: #409EFF; border-radius: 4px 4px 0 0; height: ${barHeight(barData.value.planned[i])}px;"></div>
+              <div title="实际 ${barData.value.actual[i]} 小时" style="width: 18px; background: #67c23a; border-radius: 4px 4px 0 0; height: ${barHeight(barData.value.actual[i])}px;"></div>
             </div>
             <span style="font-size: 12px; color: #909399;">${label}</span>
           </div>
@@ -382,6 +397,10 @@ const initCharts = () => {
   }
 
   if (pieChartRef.value) {
+    if (tagDistribution.value.length === 0) {
+      pieChartRef.value.innerHTML = '<div class="chart-empty">当前区间暂无标签工时</div>'
+      return
+    }
     const colors = ['#409EFF', '#67c23a', '#e6a23c', '#f56c6c', '#909399']
     let accumulatedPercentage = 0
 
@@ -544,6 +563,15 @@ onMounted(() => {
 
 .chart-container {
   min-height: 240px;
+}
+
+.chart-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 220px;
+  color: #909399;
+  font-size: 13px;
 }
 
 .weekly-report-section {

@@ -800,7 +800,8 @@ class LocationResource(Resource):
             'zone': location.zone,
             'rack': location.rack,
             'level': location.level,
-            'position': location.position,
+            'position': ' / '.join(str(part) for part in (
+                location.area, location.zone, location.rack, location.level) if part),
             'capacity': location.capacity,
             'description': location.description,
             'created_at': to_utc_iso(location.created_at) if location.created_at else None,
@@ -897,8 +898,13 @@ class LocationResource(Resource):
             location.rack = data['shelf']  # 修正：使用正确的字段名
         if 'level' in data:
             location.level = data['level']
-        if 'position' in data:
-            location.position = data['position']
+        if 'zone' in data:
+            location.zone = data['zone']
+        if 'rack' in data:
+            location.rack = data['rack']
+        if 'position' in data and data['position']:
+            # position 仅为展示字段；兼容旧客户端时写入可用的区域字段。
+            location.area = data['position']
         if 'capacity' in data:
             location.capacity = data['capacity']
         if 'description' in data:
@@ -2383,7 +2389,9 @@ class InventoryCheckResource(Resource):
                 material_id=inventory.material_id,
                 warehouse_id=inventory.warehouse_id,
                 location_id=inventory.location_id,
-                system_quantity=inventory.quantity
+                system_quantity=inventory.quantity,
+                actual_quantity=None,
+                checked_at=None
             )
             db.session.add(detail)
             
@@ -2409,37 +2417,54 @@ class InventoryCheckResource(Resource):
         if not check:
             return {'error': '盘点记录不存在'}, 404
             
-        # 更新盘点单状态
-        if 'status' in data:
-            new_status = data['status']
-            if new_status not in ('draft', 'counting', 'completed'):
-                return {'error': '无效的盘点状态'}, 400
-            check.status = new_status
-            if new_status == 'completed':
-                check.completed_at = now_china()
-            
-        # 更新盘点明细
+        new_status = data.get('status')
+        if new_status is not None and new_status not in ('draft', 'counting', 'completed'):
+            return {'error': '无效的盘点状态'}, 400
+
+        # 更新盘点明细；未提交的行保持未盘点状态，不能默认写成盘亏 0。
         if isinstance(data.get('details'), list):
             for detail_data in data['details']:
                 if not isinstance(detail_data, dict) or not detail_data.get('id'):
                     continue
                 detail = db.session.get(InventoryCheckDetail, detail_data['id'])
-                if detail and detail.check_id == check_id:
-                    if 'actual_quantity' in detail_data:
-                        was_checked = detail.actual_quantity is not None and detail.actual_quantity > 0
-                        detail.actual_quantity = detail_data['actual_quantity']
-                        system_quantity = detail.system_quantity or 0
-                        detail.difference = detail.actual_quantity - system_quantity
-                        detail.variance_quantity = detail.difference
-                        detail.checked_by = detail_data.get('checked_by', 'system')
-                        detail.checked_at = now_china()
-                        if 'reason' in detail_data:
-                            detail.reason = detail_data['reason']
+                if detail and detail.check_id == check_id and 'actual_quantity' in detail_data:
+                    try:
+                        actual_quantity = float(detail_data['actual_quantity'])
+                    except (TypeError, ValueError):
+                        return {'error': '实盘数量必须为数字'}, 400
+                    if actual_quantity < 0:
+                        return {'error': '实盘数量不能为负数'}, 400
+                    was_checked = detail.checked_at is not None
+                    detail.actual_quantity = actual_quantity
+                    system_quantity = detail.system_quantity or 0
+                    detail.difference = actual_quantity - system_quantity
+                    detail.variance_quantity = detail.difference
+                    detail.checked_by = detail_data.get('checked_by', 'system')
+                    detail.checked_at = now_china()
+                    if 'reason' in detail_data:
+                        detail.reason = detail_data['reason']
 
-                        # 更新已盘点项数（重复录入不重复计数）
-                        if detail.actual_quantity is not None and not was_checked:
-                            check.checked_items = min(check.total_items or 0, (check.checked_items or 0) + 1)
-            
+                    # 以 checked_at 去重，实盘为 0 的行也只计一次。
+                    if not was_checked:
+                        check.checked_items = min(
+                            check.total_items or 0, (check.checked_items or 0) + 1)
+
+        if new_status == 'completed':
+            unchecked = db.session.query(InventoryCheckDetail).filter(
+                InventoryCheckDetail.check_id == check_id,
+                db.or_(
+                    InventoryCheckDetail.checked_at.is_(None),
+                    InventoryCheckDetail.actual_quantity.is_(None)
+                )
+            ).count()
+            if unchecked:
+                db.session.rollback()
+                return {'error': f'还有 {unchecked} 项未录入实盘数量，不能完成盘点'}, 400
+            check.status = 'completed'
+            check.completed_at = now_china()
+        elif new_status:
+            check.status = new_status
+
         db.session.commit()
             
         return {'message': '盘点单更新成功'}

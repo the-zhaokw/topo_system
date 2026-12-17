@@ -54,7 +54,22 @@ class MaterialsService {
    */
   async getMaterials(params = {}) {
     const response = await api.get('/materials/', { params });
-    return response;
+    // 兼容分页对象与直接数组，并统一物料编码字段供各单据下拉框使用。
+    const items = Array.isArray(response) ? response : (response?.materials || response?.items || []);
+    const normalized = items.map(item => ({
+      ...item,
+      code: item.material_code || item.code || ''
+    }));
+    if (Array.isArray(response)) return normalized;
+    // 数组本体兼容下拉框直接赋值；附加分页字段兼容列表页 response.items/total。
+    return Object.assign(normalized, {
+      items: normalized,
+      materials: normalized,
+      total: response?.total ?? normalized.length,
+      page: response?.page,
+      pages: response?.pages,
+      per_page: response?.per_page
+    });
   }
 
   /**

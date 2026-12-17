@@ -62,9 +62,9 @@
         <el-table-column prop="material_id" label="物料ID" width="90" />
         <el-table-column prop="system_quantity" label="系统数量" width="120" align="right" />
         <el-table-column label="实际数量" width="150">
-          <template #default="{ row }"><el-input-number v-model="row.actual_quantity" :min="0" :precision="2" size="small" style="width:100%" :disabled="detail.check?.status === 'completed'" /></template>
+          <template #default="{ row }"><el-input-number v-model="row.actual_quantity" :min="0" :precision="2" size="small" style="width:100%" :disabled="detail.check?.status === 'completed'" @change="row._counted = true" /></template>
         </el-table-column>
-        <el-table-column label="差异" width="110" align="right"><template #default="{ row }"><span :class="diffClass(row)">{{ diff(row) }}</span></template></el-table-column>
+        <el-table-column label="差异" width="110" align="right"><template #default="{ row }"><span v-if="row.actual_quantity === null || row.actual_quantity === undefined" class="erp-muted">待录入</span><span v-else :class="diffClass(row)">{{ diff(row) }}</span></template></el-table-column>
         <el-table-column prop="reason" label="差异原因" min-width="150">
           <template #default="{ row }"><el-input v-model="row.reason" size="small" placeholder="选填" :disabled="detail.check?.status === 'completed'" /></template>
         </el-table-column>
@@ -80,19 +80,20 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import materialsService from '@/services/materials'
+import { formatCalendarDate, todayCalendarDate } from '@/utils/dateUtils'
 
 const rows = ref([]); const loading = ref(false); const saving = ref(false)
 const warehouses = ref([])
 const filters = reactive({ warehouse_id: null, check_type: '', status: '' })
 const pagination = reactive({ page: 1, per_page: 20, total: 0 })
 const createDialog = ref(false); const createFormRef = ref(null)
-const createForm = reactive({ warehouse_id: null, check_type: 'full', check_date: new Date().toISOString().slice(0, 10) })
+const createForm = reactive({ warehouse_id: null, check_type: 'full', check_date: todayCalendarDate() })
 const rules = { warehouse_id: [{ required: true, message: '请选择仓库', trigger: 'change' }], check_date: [{ required: true, message: '请选择日期', trigger: 'change' }] }
 const detail = ref({}); const detailVisible = ref(false)
 
 const statusName = (s) => ({ draft: '草稿', counting: '盘点中', completed: '已完成' }[s] || s)
 const statusType = (s) => ({ draft: 'info', counting: 'warning', completed: 'success' }[s] || 'info')
-const shortDate = (v) => v ? String(v).slice(0, 10) : '-'
+const shortDate = (v) => v ? formatCalendarDate(v) : '-'
 const warehouseName = (id) => warehouses.value.find((w) => w.id === id)?.name || `仓库 ${id}`
 const progress = (row) => row.total_items ? Math.round((row.checked_items || 0) / row.total_items * 100) : 0
 const diff = (row) => Number(row.actual_quantity || 0) - Number(row.system_quantity || 0)
@@ -127,19 +128,44 @@ const create = async () => {
   finally { saving.value = false }
 }
 const openDetail = async (row) => {
-  try { detail.value = await materialsService.getInventoryCheck(row.id); detailVisible.value = true }
-  catch (e) { ElMessage.error('加载盘点明细失败：' + e.message) }
+  try {
+    const data = await materialsService.getInventoryCheck(row.id)
+    detail.value = {
+      ...data,
+      details: (data.details || []).map(item => ({
+        ...item,
+        _counted: item.actual_quantity !== null && item.actual_quantity !== undefined
+      }))
+    }
+    detailVisible.value = true
+  } catch (e) { ElMessage.error('加载盘点明细失败：' + e.message) }
 }
 const saveDetails = async (status = null) => {
+  const allDetails = detail.value.details || []
+  if (status === 'completed') {
+    const missing = allDetails.filter(d => !d._counted && (d.actual_quantity === null || d.actual_quantity === undefined))
+    if (missing.length) {
+      ElMessage.warning(`还有 ${missing.length} 项未录入实盘数量，不能完成盘点`)
+      return
+    }
+  }
   saving.value = true
   try {
     const payload = {
-      details: (detail.value.details || []).map((d) => ({ id: d.id, actual_quantity: Number(d.actual_quantity || 0), reason: d.reason })),
+      details: allDetails
+        .filter(d => d._counted || (d.actual_quantity !== null && d.actual_quantity !== undefined))
+        .map((d) => ({ id: d.id, actual_quantity: Number(d.actual_quantity), reason: d.reason })),
     }
-    payload.status = ['draft', 'counting', 'completed'].includes(status) ? status : 'counting'
+    payload.status = status === 'completed' ? 'completed' : 'counting'
     await materialsService.updateInventoryCheck(detail.value.check.id, payload)
     ElMessage.success(status === 'completed' ? '盘点已完成' : '保存成功')
-    detailVisible.value = false; load()
+    if (status === 'completed') {
+      detailVisible.value = false
+      load()
+    } else {
+      await openDetail(detail.value.check)
+      load()
+    }
   } catch (e) { ElMessage.error('保存失败：' + e.message) }
   finally { saving.value = false }
 }

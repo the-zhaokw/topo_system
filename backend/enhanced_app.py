@@ -3687,6 +3687,32 @@ class KnowledgeAttachment(db.Model):
         }
 
 
+class CustomReportTemplate(db.Model):
+    """用户自定义报表模板，按创建用户隔离。"""
+    __tablename__ = 'custom_report_templates'
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey('users.id'), nullable=False, index=True)
+    name = Column(String(100), nullable=False)
+    config = Column(Text, nullable=False, default='{}')
+    created_at = Column(DateTime, default=naive_now)
+    updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
+
+    def to_dict(self):
+        try:
+            config = json.loads(self.config or '{}')
+        except (TypeError, ValueError):
+            config = {}
+        return {
+            'id': self.id,
+            'name': self.name,
+            'config': config,
+            'user_id': self.user_id,
+            'created_at': to_utc_iso(self.created_at) if self.created_at else None,
+            'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None,
+        }
+
+
 def init_models():
     """初始化模型类（现在所有模型都在这里定义）"""
     # 导入 ERP 物料扩展模型，确保 db.create_all() 能创建对应表

@@ -97,7 +97,7 @@
 
     <el-dialog v-model="shipDialog" title="销售发货出库" width="860px" top="6vh">
       <el-form :model="shipForm" label-width="90px">
-        <el-form-item label="发货仓库"><el-select v-model="shipForm.warehouse_id" style="width:260px"><el-option v-for="w in warehouses" :key="w.id" :label="w.name" :value="w.id" /></el-select></el-form-item>
+        <el-form-item label="发货仓库"><el-select v-model="shipForm.warehouse_id" style="width:260px" @change="onWarehouseChange"><el-option v-for="w in warehouses" :key="w.id" :label="w.name" :value="w.id" /></el-select></el-form-item>
         <el-form-item label="备注"><el-input v-model="shipForm.remark" /></el-form-item>
       </el-form>
       <el-alert type="info" :closable="false" title="发货将按库位扣减库存并生成库存流水，请确认实物已出库。" style="margin-bottom:12px" />
@@ -117,13 +117,14 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import materialsService from '@/services/materials'
+import { formatCalendarDate } from '@/utils/dateUtils'
 
 const statuses = [{ value: 'draft', label: '草稿' }, { value: 'pending', label: '待审批' }, { value: 'approved', label: '已审批' }, { value: 'partial', label: '部分发货' }, { value: 'shipped', label: '已发货' }, { value: 'rejected', label: '已驳回' }, { value: 'cancelled', label: '已取消' }]
 const statusName = (s) => statuses.find((i) => i.value === s)?.label || s
 const statusType = (s) => ({ draft: 'info', pending: 'warning', approved: 'success', partial: 'primary', shipped: 'success', rejected: 'danger', cancelled: 'info' }[s] || 'info')
 const money = (v) => `¥ ${Number(v || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2 })}`
-const shortDate = (v) => v ? String(v).slice(0, 10) : '-'
-const dateOnly = (v) => v ? String(v).slice(0, 10) : ''
+const shortDate = (v) => v ? formatCalendarDate(v) : '-'
+const dateOnly = formatCalendarDate
 
 const rows = ref([]); const loading = ref(false); const saving = ref(false)
 const filters = reactive({ keyword: '', status: '' })
@@ -159,13 +160,18 @@ const loadOptions = async () => {
   } catch (e) { ElMessage.error('加载基础数据失败：' + e.message) }
 }
 const openCreate = () => { editing.value = false; Object.assign(form, blankForm()); dialogVisible.value = true }
-const openEdit = (row) => {
-  const data = JSON.parse(JSON.stringify(row))
-  data.delivery_date = dateOnly(data.delivery_date)
-  editing.value = true
-  Object.assign(form, data)
-  dialogVisible.value = true
+const openEdit = async (row) => {
+  try {
+    const data = await materialsService.getSalesOrder(row.id)
+    Object.assign(form, blankForm(), JSON.parse(JSON.stringify(data)), {
+      delivery_date: dateOnly(data.delivery_date),
+      items: Array.isArray(data.items) ? data.items.map(item => ({ ...item })) : []
+    })
+    editing.value = true
+    dialogVisible.value = true
+  } catch (e) { ElMessage.error('加载订单详情失败：' + e.message) }
 }
+const onWarehouseChange = () => { shipForm.items.forEach(i => { i.location_id = null }) }
 const onMaterialChange = (row) => { const m = materials.value.find((i) => i.id === row.material_id); if (m) row.unit_price = Number(m.unit_cost || 0) }
 const save = async () => {
   await formRef.value.validate()
@@ -211,10 +217,24 @@ const openShip = async (row) => {
 }
 const submitShip = async () => {
   if (!shipForm.warehouse_id) return ElMessage.warning('请选择发货仓库')
-  if (shipForm.items.some((i) => !i.location_id)) return ElMessage.warning('请选择每条明细的库位')
+  if (shipForm.items.some((i) => Number(i.qty) > 0 && !i.location_id)) return ElMessage.warning('请为本次发货的明细选择库位')
+  const payload = {
+    warehouse_id: shipForm.warehouse_id,
+    remark: shipForm.remark,
+    items: shipForm.items
+      .filter(i => Number(i.qty) > 0)
+      .map(i => ({
+        order_item_id: i.order_item_id,
+        quantity: i.qty,
+        ordered_quantity: i.quantity,
+        location_id: i.location_id,
+        batch_no: i.batch_no
+      }))
+  }
+  if (!payload.items.length) return ElMessage.warning('请至少填写一条本次发货数量')
   saving.value = true
   try {
-    await materialsService.shipSalesOrder(shipForm.order_id, shipForm)
+    await materialsService.shipSalesOrder(shipForm.order_id, payload)
     ElMessage.success('发货成功，库存已更新'); shipDialog.value = false; load()
   } catch (e) { ElMessage.error('发货失败：' + e.message) }
   finally { saving.value = false }

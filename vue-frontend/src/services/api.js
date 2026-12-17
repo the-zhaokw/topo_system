@@ -417,6 +417,11 @@ export const apiService = {
     deleteItem: (id) => api.delete(`/requirements/${id}`)
   },
 
+  // 跨文档搜索项目内的需求条目（用于关联需求选择器）
+  requirementItemsSearch: {
+    search: (params = {}) => api.get('/requirement-items/search', { params })
+  },
+
   // 需求文档相关
   requirementDocuments: {
     getList: (projectId, params = {}) => api.get(`/projects/${projectId}/requirement-documents`, { params }),
@@ -525,7 +530,8 @@ export const apiService = {
     getHabits: () => api.get('/personal-plan/habits'),
     checkInHabit: (taskId, duration) => api.post('/personal-plan/habits/check-in', { task_id: taskId, duration }),
     getDailyStats: (date) => api.get('/personal-plan/stats/daily', { params: { date } }),
-    getWeeklyStats: () => api.get('/personal-plan/stats/weekly'),
+    getWeeklyStats: (params = {}) => api.get('/personal-plan/stats/weekly', { params }),
+    getReviewStats: (params = {}) => api.get('/personal-plan/stats/weekly', { params }),
 
     // 模板管理
     getTemplates: () => api.get('/personal-plan/templates'),

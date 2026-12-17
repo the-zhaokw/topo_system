@@ -42,10 +42,11 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import materialsService from '@/services/materials'
+import { formatCalendarDate } from '@/utils/dateUtils'
 
 const route = useRoute()
 const isReceipt = computed(() => String(route.path).includes('goods-receipts'))
@@ -56,7 +57,7 @@ const detailVisible = ref(false)
 const pagination = reactive({ page: 1, per_page: 20, total: 0 })
 
 const money = (v) => `¥ ${Number(v || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2 })}`
-const shortDate = (v) => v ? String(v).slice(0, 10) : '-'
+const shortDate = (v) => v ? formatCalendarDate(v) : '-'
 const normalize = (row) => ({
   ...row,
   no: row.gr_no || row.dn_no,
@@ -82,5 +83,12 @@ const openDetail = async (row) => {
     detailVisible.value = true
   } catch (e) { ElMessage.error('加载详情失败：' + e.message) }
 }
+watch(() => route.path, () => {
+  detailVisible.value = false
+  detail.value = {}
+  pagination.page = 1
+  load()
+})
+
 onMounted(load)
 </script>

@@ -55,14 +55,15 @@
           style="width: 120px; margin-left: 12px;"
           @change="handleSearch"
         >
-          <el-option label="高" :value="1" />
+          <el-option label="高" :value="3" />
           <el-option label="中" :value="2" />
-          <el-option label="低" :value="3" />
+          <el-option label="低" :value="1" />
         </el-select>
       </div>
 
       <el-table
         ref="tableRef"
+        v-loading="loading"
         :data="requirementList"
         stripe
         style="width: 100%; margin-top: 16px;"
@@ -76,15 +77,19 @@
         <el-table-column prop="title" label="需求标题" min-width="200" show-overflow-tooltip />
         <el-table-column prop="status" label="状态" width="100">
           <template #default="{ row }">
-            <el-tag v-if="row.status === 'designing'" type="info" size="small">设计中</el-tag>
-            <el-tag v-else-if="row.status === 'reviewing'" type="warning" size="small">评审中</el-tag>
+            <el-tag v-if="row.status === 'designing' || row.status === 'draft'" type="info" size="small">设计中</el-tag>
+            <el-tag v-else-if="row.status === 'reviewing' || row.status === 'pending_review'" type="warning" size="small">评审中</el-tag>
+            <el-tag v-else-if="row.status === 'reviewed'" type="primary" size="small">已评审</el-tag>
             <el-tag v-else-if="row.status === 'approved'" type="success" size="small">已批准</el-tag>
+            <el-tag v-else-if="row.status === 'in_progress'" type="primary" size="small">开发中</el-tag>
+            <el-tag v-else-if="row.status === 'completed' || row.status === 'verified'" type="success" size="small">已完成</el-tag>
             <el-tag v-else-if="row.status === 'deprecated'" type="danger" size="small">已废弃</el-tag>
+            <el-tag v-else size="small">{{ row.status || '未设置' }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column prop="priority" label="优先级" width="80">
           <template #default="{ row }">
-            <el-tag v-if="row.priority === 1" type="danger" size="small">高</el-tag>
+            <el-tag v-if="row.priority === 3" type="danger" size="small">高</el-tag>
             <el-tag v-else-if="row.priority === 2" type="warning" size="small">中</el-tag>
             <el-tag v-else type="info" size="small">低</el-tag>
           </template>
@@ -192,10 +197,9 @@ const loadRequirements = async () => {
     if (filterStatus.value) params.status = filterStatus.value
     if (filterPriority.value) params.priority = filterPriority.value
 
-    const response = await apiService.requirements.getItems(null, params)
-    const data = response?.data || response
-    requirementList.value = data?.items || data || []
-    pagination.total = data?.total || 0
+    const data = await apiService.requirementItemsSearch.search(params)
+    requirementList.value = Array.isArray(data?.items) ? data.items : []
+    pagination.total = Number(data?.total) || 0
 
     await nextTick()
     restoreSelection()
@@ -266,6 +270,11 @@ const handleConfirm = () => {
 watch(() => props.modelValue, (newVal) => {
   selectedRequirements.value = [...newVal]
 }, { deep: true })
+
+watch(() => props.projectId, () => {
+  pagination.page = 1
+  if (showDialog.value) loadRequirements()
+})
 
 watch(showDialog, (newVal) => {
   if (newVal) {

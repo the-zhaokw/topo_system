@@ -71,15 +71,34 @@
         <template #image>
           <el-icon :size="60" color="#909399"><CircleCheck /></el-icon>
         </template>
-        <el-button type="primary" @click="$emit('create')">创建习惯</el-button>
+        <el-button type="primary" @click="showCreate = true">创建习惯</el-button>
       </el-empty>
     </div>
+
+    <el-dialog v-model="showCreate" title="创建习惯" width="440px">
+      <el-form label-width="90px">
+        <el-form-item label="习惯名称" required>
+          <el-input v-model="newHabit.title" placeholder="例如：每日阅读 30 分钟" maxlength="100" />
+        </el-form-item>
+        <el-form-item label="预计时长">
+          <el-input-number v-model="newHabit.estimated_minutes" :min="5" :max="480" :step="5" />
+          <span style="margin-left: 8px; color: #909399;">分钟</span>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="showCreate = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="createHabit">创建</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import { CircleCheck } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
+import { apiService } from '@/services/api'
+import { formatCalendarDate, todayCalendarDate } from '@/utils/dateUtils'
 
 const props = defineProps({
   habits: {
@@ -89,10 +108,14 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['refresh', 'check-in'])
+const habits = ref(props.habits)
+const showCreate = ref(false)
+const saving = ref(false)
+const newHabit = ref({ title: '', estimated_minutes: 30 })
 
 const maxStreak = computed(() => {
-  if (props.habits.length === 0) return 0
-  return Math.max(...props.habits.map(h => h.streak), 0)
+  if (habits.value.length === 0) return 0
+  return Math.max(...habits.value.map(h => h.streak), 0)
 })
 
 const getMonthDates = () => {
@@ -124,8 +147,8 @@ const getMonthDates = () => {
 
 const isDateChecked = (records, date) => {
   if (!records || records.length === 0) return false
-  const dateStr = date.toISOString().split('T')[0]
-  return records.some(r => r.completed_date === dateStr)
+  const dateStr = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+  return records.some(r => formatCalendarDate(r.completed_date) === dateStr)
 }
 
 const isToday = (date) => {
@@ -135,13 +158,58 @@ const isToday = (date) => {
 
 const hasCheckedInToday = (habit) => {
   if (!habit.records || habit.records.length === 0) return false
-  const today = new Date().toISOString().split('T')[0]
-  return habit.records.some(r => r.completed_date === today)
+  const today = todayCalendarDate()
+  return habit.records.some(r => formatCalendarDate(r.completed_date) === today)
 }
 
-const handleCheckIn = (taskId) => {
-  emit('check-in', taskId, 30)
+const loadHabits = async () => {
+  try {
+    const data = await apiService.personalPlan.getHabits()
+    habits.value = Array.isArray(data) ? data : (data?.habits || [])
+  } catch (error) {
+    ElMessage.error(error.response?.data?.message || '加载习惯失败')
+  }
 }
+
+const createHabit = async () => {
+  if (!newHabit.value.title.trim()) {
+    ElMessage.warning('请输入习惯名称')
+    return
+  }
+  saving.value = true
+  try {
+    await apiService.personalPlan.createTask({
+      title: newHabit.value.title.trim(),
+      estimated_minutes: newHabit.value.estimated_minutes,
+      is_habit: true,
+      habit_frequency: 'daily',
+      scheduled_date: todayCalendarDate(),
+      status: 'todo'
+    })
+    ElMessage.success('习惯已创建')
+    showCreate.value = false
+    newHabit.value = { title: '', estimated_minutes: 30 }
+    await loadHabits()
+  } catch (error) {
+    ElMessage.error(error.response?.data?.message || '创建习惯失败')
+  } finally {
+    saving.value = false
+  }
+}
+
+const handleCheckIn = async (taskId) => {
+  const habit = habits.value.find(item => item.task.id === taskId)
+  try {
+    await apiService.personalPlan.checkInHabit(taskId, habit?.task?.estimated_minutes || 30)
+    ElMessage.success('打卡成功')
+    await loadHabits()
+    emit('check-in', taskId)
+  } catch (error) {
+    ElMessage.error(error.response?.data?.message || '打卡失败')
+  }
+}
+
+onMounted(loadHabits)
 </script>
 
 <style scoped>

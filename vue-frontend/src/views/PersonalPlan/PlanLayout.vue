@@ -27,9 +27,39 @@
           <template #title>计划列表</template>
         </el-menu-item>
 
+        <el-menu-item index="inbox">
+          <el-icon><Document /></el-icon>
+          <template #title>收件箱</template>
+        </el-menu-item>
+
+        <el-menu-item index="quadrant">
+          <el-icon><Grid /></el-icon>
+          <template #title>四象限</template>
+        </el-menu-item>
+
+        <el-menu-item index="calendar">
+          <el-icon><Calendar /></el-icon>
+          <template #title>日历</template>
+        </el-menu-item>
+
         <el-menu-item index="gantt">
           <el-icon><TrendCharts /></el-icon>
           <template #title>甘特图</template>
+        </el-menu-item>
+
+        <el-menu-item index="focus">
+          <el-icon><Timer /></el-icon>
+          <template #title>专注</template>
+        </el-menu-item>
+
+        <el-menu-item index="habits">
+          <el-icon><CircleCheck /></el-icon>
+          <template #title>习惯</template>
+        </el-menu-item>
+
+        <el-menu-item index="stats">
+          <el-icon><DataLine /></el-icon>
+          <template #title>统计</template>
         </el-menu-item>
 
         <el-menu-item index="review">
@@ -76,8 +106,10 @@
       <div class="main-header">
         <div class="header-left">
           <el-breadcrumb separator="/">
-            <el-breadcrumb-item :to="{ path: '/personal-plan' }">首页</el-breadcrumb-item>
+            <el-breadcrumb-item :to="{ path: '/dashboard' }">主系统</el-breadcrumb-item>
+            <el-breadcrumb-item :to="{ path: '/personal-plan/dashboard' }">工作计划</el-breadcrumb-item>
             <el-breadcrumb-item>{{ pageTitle }}</el-breadcrumb-item>
+            <el-button text size="small" @click="router.push('/dashboard')">返回工作台</el-button>
           </el-breadcrumb>
         </div>
 
@@ -263,7 +295,8 @@ import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import {
   House, List, TrendCharts, DataAnalysis, Setting, Plus, DArrowLeft, DArrowRight,
-  Search, Bell, Edit, Document, User, SwitchButton, Calendar
+  Search, Bell, Edit, Document, User, SwitchButton, Calendar, Grid, Timer,
+  CircleCheck, DataLine
 } from '@element-plus/icons-vue'
 import { apiService } from '@/services/api'
 import { useResponsive } from '@/composables/useResponsive'
@@ -309,7 +342,11 @@ const myTags = ref([
 const mobileTabs = [
   { key: 'dashboard', label: '工作台', icon: House },
   { key: 'plans', label: '计划', icon: List },
-  { key: 'gantt', label: '甘特', icon: TrendCharts },
+  { key: 'inbox', label: '收件箱', icon: Document },
+  { key: 'quadrant', label: '四象限', icon: Grid },
+  { key: 'calendar', label: '日历', icon: Calendar },
+  { key: 'focus', label: '专注', icon: Timer },
+  { key: 'habits', label: '习惯', icon: CircleCheck },
   { key: 'review', label: '复盘', icon: DataAnalysis },
   { key: 'settings', label: '设置', icon: Setting }
 ]
@@ -322,7 +359,13 @@ const tagForm = ref({
 const pageTitleMap = {
   dashboard: '工作台',
   plans: '计划列表',
+  inbox: '收件箱',
+  quadrant: '四象限',
+  calendar: '日历',
   gantt: '甘特图',
+  focus: '专注',
+  habits: '习惯',
+  stats: '统计',
   review: '复盘报告',
   settings: '设置'
 }
@@ -333,7 +376,13 @@ watch(() => route.path, (newPath) => {
   const pathMap = {
     '/personal-plan/dashboard': 'dashboard',
     '/personal-plan/plans': 'plans',
+    '/personal-plan/inbox': 'inbox',
+    '/personal-plan/quadrant': 'quadrant',
+    '/personal-plan/calendar': 'calendar',
     '/personal-plan/gantt': 'gantt',
+    '/personal-plan/focus': 'focus',
+    '/personal-plan/habits': 'habits',
+    '/personal-plan/stats': 'stats',
     '/personal-plan/review': 'review',
     '/personal-plan/settings': 'settings'
   }

@@ -44,14 +44,14 @@
       <div class="punch-grid">
         <div class="punch-item">
           <div class="punch-label">上班打卡</div>
-          <div class="punch-time">{{ record.clock_in_time || '未打卡' }}</div>
+          <div class="punch-time">{{ formatClockTime(record.clock_in_time) }}</div>
           <div :class="getStatusClass(record.clock_in_status)">
             {{ getStatusText(record.clock_in_status) }}
           </div>
         </div>
         <div class="punch-item">
           <div class="punch-label">下班打卡</div>
-          <div class="punch-time">{{ record.clock_out_time || '未打卡' }}</div>
+          <div class="punch-time">{{ formatClockTime(record.clock_out_time) }}</div>
           <div :class="getStatusClass(record.clock_out_status)">
             {{ getStatusText(record.clock_out_status) }}
           </div>
@@ -148,6 +148,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, Edit } from '@element-plus/icons-vue'
+import api from '@/services/api'
+import { parseUTCDate } from '@/utils/dateUtils'
 
 const route = useRoute()
 const router = useRouter()
@@ -159,12 +161,14 @@ const loading = ref(false)
 const hasManagePermission = computed(() => {
   const user = userStore.currentUser
   if (!user) return false
-  if (user.is_super_admin) return true
+  if (user.is_super_admin || user.is_admin) return true
+  if (String(record.value.user_id || record.value.user?.id || '') === String(user.id)) return true
   const position = user.position
   return position === '管理员' ||
          position?.includes('经理') ||
          position === '项目经理' ||
-         position === '人事'
+         position === '人事' ||
+         userStore.hasPermission('attendance:manage')
 })
 
 // 编辑对话框
@@ -186,17 +190,10 @@ const fetchAttendanceDetail = async () => {
   loading.value = true
   try {
     const recordId = route.params.id
-    const response = await fetch(`/api/attendance/records/${recordId}`)
-    const data = await response.json()
-    
-    if (response.ok) {
-      record.value = data
-    } else {
-      ElMessage.error(data.message || '获取考勤记录失败')
-      router.back()
-    }
+    const data = await api.get(`/attendance/records/${recordId}`)
+    record.value = data?.record || data || {}
   } catch (error) {
-    ElMessage.error('网络错误')
+    if (!error.response) ElMessage.error('网络错误')
     router.back()
   } finally {
     loading.value = false
@@ -266,11 +263,30 @@ const getExceptionStatusText = (status) => {
 }
 
 // 编辑操作
+const toTimePickerValue = (value) => {
+  if (!value) return ''
+  const date = parseUTCDate(value)
+  if (!date || Number.isNaN(date.getTime())) return ''
+  return date.toLocaleTimeString('zh-CN', {
+    hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Shanghai'
+  })
+}
+
+const formatClockTime = (value) => {
+  if (!value) return '未打卡'
+  const date = parseUTCDate(value)
+  if (!date || Number.isNaN(date.getTime())) return value
+  return date.toLocaleString('zh-CN', {
+    month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+    hour12: false, timeZone: 'Asia/Shanghai'
+  })
+}
+
 const handleEdit = () => {
   editForm.value = {
-    clock_in_time: record.value.clock_in_time || '',
-    clock_out_time: record.value.clock_out_time || '',
-    notes: record.value.notes || ''
+    clock_in_time: toTimePickerValue(record.value.clock_in_time),
+    clock_out_time: toTimePickerValue(record.value.clock_out_time),
+    notes: record.value.note || record.value.notes || ''
   }
   editDialogVisible.value = true
 }
@@ -282,25 +298,21 @@ const handleSaveEdit = async () => {
     if (!valid) return
     
     try {
-      const response = await fetch(`/api/attendance/records/${record.value.id}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(editForm.value)
-      })
-      
-      const data = await response.json()
-      
-      if (response.ok) {
-        ElMessage.success('更新成功')
-        editDialogVisible.value = false
-        fetchAttendanceDetail()
-      } else {
-        ElMessage.error(data.message || '更新失败')
+      if (editForm.value.clock_in_time && editForm.value.clock_out_time &&
+          editForm.value.clock_out_time <= editForm.value.clock_in_time) {
+        ElMessage.warning('下班时间必须晚于上班时间；跨天考勤请在考勤记录中分段处理')
+        return
       }
+      await api.put(`/attendance/records/${record.value.id}`, {
+        clock_in_time: editForm.value.clock_in_time,
+        clock_out_time: editForm.value.clock_out_time,
+        note: editForm.value.notes
+      })
+      ElMessage.success('更新成功')
+      editDialogVisible.value = false
+      await fetchAttendanceDetail()
     } catch (error) {
-      ElMessage.error('网络错误')
+      if (!error.response) ElMessage.error('网络错误')
     }
   })
 }

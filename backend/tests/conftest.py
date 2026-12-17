@@ -28,6 +28,8 @@ def app():
         TESTING=True,
         SQLALCHEMY_DATABASE_URI='sqlite:///' + db_path.replace('\\', '/'),
         JWT_SECRET_KEY='pytest-secret-key',
+        # 容忍测试环境系统时钟回拨及同一秒内签发的 iat 校验误差。
+        JWT_DECODE_LEEWAY=30,
     )
 
     enhanced_app.register_api_blueprints()
@@ -130,6 +132,7 @@ def seed(app):
             'member_id': member.id,
             'outsider_id': outsider.id,
             'project_id': project.id,
+            'doc_id': document.id,
             'requirement_id': requirement.id,
             'bug_id': bug.id,
             'suite_id': suite.id,

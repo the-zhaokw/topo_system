@@ -809,16 +809,18 @@ const fetchUsers = async () => {
       }
     })
     let response = await fetchPage(500)
-    let data = await response.json()
+    let body = await response.json()
+    let data = body?.data || body
 
     if (response.ok && data.total > (data.users || []).length) {
       // 用户总数超过首屏数量时，按总数再拉一次，确保候选完整
       response = await fetchPage(data.total)
-      data = await response.json()
+      body = await response.json()
+      data = body?.data || body
     }
 
     if (response.ok) {
-      users.value = data.users || data || []
+      users.value = Array.isArray(data) ? data : (data.users || [])
     } else {
       console.error('获取用户列表失败:', data.message || '未知错误')
     }

@@ -683,11 +683,18 @@ class ContractRiskResource(Resource):
         'put': [require_contract_perm('contract:edit')],
     }
     
-    def get(self, contract_id):
+    def get(self, contract_id, risk_id=None):
         db = get_db()
         app = get_app()
         db, Contract, _, _, _, _, ContractRisk, _, _ = get_contract_models()
-        
+
+        if risk_id is not None:
+            risk = db.session.query(ContractRisk).filter_by(
+                id=risk_id, contract_id=contract_id).first()
+            if not risk:
+                return {'error': '风险记录不存在'}, 404
+            return {'risk': risk.to_dict()}
+
         risks = db.session.query(ContractRisk).filter_by(contract_id=contract_id).all()
         return {'risks': [r.to_dict() for r in risks]}
     
@@ -701,8 +708,8 @@ class ContractRiskResource(Resource):
         if not contract:
             return {'error': '合同不存在'}, 404
             
-        data = request.get_json()
-            
+        data = request.get_json(silent=True) or {}
+
         risk = ContractRisk(
             contract_id=contract_id,
             risk_type=data.get('risk_type'),
@@ -724,11 +731,12 @@ class ContractRiskResource(Resource):
         app = get_app()
         db, _, _, _, _, _, ContractRisk, _, _ = get_contract_models()
         
-        risk = db.session.get(ContractRisk, risk_id)
-        if not risk or risk.contract_id != contract_id:
+        risk = db.session.query(ContractRisk).filter_by(
+            id=risk_id, contract_id=contract_id).first()
+        if not risk:
             return {'error': '风险记录不存在'}, 404
-            
-        data = request.get_json()
+
+        data = request.get_json(silent=True) or {}
             
         if 'risk_type' in data:
             risk.risk_type = data['risk_type']

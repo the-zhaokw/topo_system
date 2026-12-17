@@ -104,8 +104,19 @@ const RiskList = () => import('@/views/RiskList.vue')
 // 个人待办事项组件
 const MyTodos = () => import('@/views/MyTodos.vue')
 
-// 个人工作计划组件
-const PersonalPlan = () => import('@/views/PersonalPlan.vue')
+// 个人工作计划组件（布局与各功能视图）
+const PersonalPlanLayout = () => import('@/views/PersonalPlan/PlanLayout.vue')
+const PersonalPlanDashboard = () => import('@/views/PersonalPlan/DashboardView.vue')
+const PersonalPlanPlans = () => import('@/views/PersonalPlan/PlansView.vue')
+const PersonalPlanInbox = () => import('@/views/PersonalPlan/InboxView.vue')
+const PersonalPlanQuadrant = () => import('@/views/PersonalPlan/QuadrantView.vue')
+const PersonalPlanCalendar = () => import('@/views/PersonalPlan/CalendarView.vue')
+const PersonalPlanGantt = () => import('@/views/PersonalPlan/GanttView.vue')
+const PersonalPlanFocus = () => import('@/views/PersonalPlan/FocusView.vue')
+const PersonalPlanHabits = () => import('@/views/PersonalPlan/HabitsView.vue')
+const PersonalPlanStats = () => import('@/views/PersonalPlan/StatsView.vue')
+const PersonalPlanReview = () => import('@/views/PersonalPlan/ReviewView.vue')
+const PersonalPlanSettings = () => import('@/views/PersonalPlan/SettingsView.vue')
 
 const MyDepartment = () => import('@/views/MyDepartment.vue')
 
@@ -172,10 +183,25 @@ const routes = [
   },
   {
     path: '/personal-plan',
-    name: 'PersonalPlan',
-    component: PersonalPlan,
-    meta: { requiresAuth: true }
+    component: PersonalPlanLayout,
+    meta: { requiresAuth: true, standalone: true },
+    children: [
+      { path: '', redirect: '/personal-plan/dashboard' },
+      { path: 'dashboard', name: 'PersonalPlanDashboard', component: PersonalPlanDashboard },
+      { path: 'plans', name: 'PersonalPlanPlans', component: PersonalPlanPlans },
+      { path: 'inbox', name: 'PersonalPlanInbox', component: PersonalPlanInbox },
+      { path: 'quadrant', name: 'PersonalPlanQuadrant', component: PersonalPlanQuadrant },
+      { path: 'calendar', name: 'PersonalPlanCalendar', component: PersonalPlanCalendar },
+      { path: 'gantt', name: 'PersonalPlanGantt', component: PersonalPlanGantt },
+      { path: 'focus', name: 'PersonalPlanFocus', component: PersonalPlanFocus },
+      { path: 'habits', name: 'PersonalPlanHabits', component: PersonalPlanHabits },
+      { path: 'stats', name: 'PersonalPlanStats', component: PersonalPlanStats },
+      { path: 'review', name: 'PersonalPlanReview', component: PersonalPlanReview },
+      { path: 'settings', name: 'PersonalPlanSettings', component: PersonalPlanSettings }
+    ]
   },
+  // 兼容旧版直接访问任务列表的链接
+  { path: '/personal-plan/legacy', name: 'PersonalPlanLegacy', component: () => import('@/views/PersonalPlan.vue') },
   {
     path: '/my-department',
     name: 'MyDepartment',

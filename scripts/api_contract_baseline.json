@@ -195,10 +195,6 @@
     },
     {
       "method": "POST",
-      "path": "/common/upload"
-    },
-    {
-      "method": "POST",
       "path": "/projects/{}/issues"
     },
     {
@@ -244,14 +240,6 @@
     {
       "method": "PUT",
       "path": "/attendance/overtime-applications/{}"
-    },
-    {
-      "method": "PUT",
-      "path": "/attendance/records/{}"
-    },
-    {
-      "method": "PUT",
-      "path": "/attendance/user-shifts/{}"
     },
     {
       "method": "PUT",

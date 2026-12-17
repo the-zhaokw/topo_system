@@ -891,6 +891,10 @@ class PurchaseReceiveResource(Resource):
                 location_id = line.get('location_id')
                 if not location_id:
                     raise ValueError('请为每条收货明细指定库位')
+                from enhanced_app import Location
+                location = db.session.get(Location, int(location_id))
+                if not location or int(location.warehouse_id) != int(warehouse_id):
+                    raise ValueError('所选库位不属于本次收货仓库')
                 cost = _price(line.get('unit_cost'), item.unit_price)
                 if cost < 0:
                     raise ValueError('收货成本不能为负')
@@ -1119,7 +1123,8 @@ class SalesShipResource(Resource):
         if order.status not in ('approved', 'partial'):
             return {'error': '只有已审批的订单可以发货'}, 400
         data = request.get_json() or {}
-        warehouse_id = order.warehouse_id or data.get('warehouse_id')
+        # 弹窗允许改仓时以本次选择为准；未传则沿用订单仓库。
+        warehouse_id = data.get('warehouse_id') or order.warehouse_id
         if not warehouse_id:
             return {'error': '请选择发货仓库'}, 400
         lines = data.get('items') or []
@@ -1139,6 +1144,10 @@ class SalesShipResource(Resource):
                 location_id = line.get('location_id')
                 if not location_id:
                     raise ValueError('请为每条发货明细指定库位')
+                from enhanced_app import Location
+                location = db.session.get(Location, int(location_id))
+                if not location or int(location.warehouse_id) != int(warehouse_id):
+                    raise ValueError('所选库位不属于本次发货仓库')
                 cost = _current_cost(item.material_id, int(warehouse_id), int(location_id),
                                      line.get('unit_cost') or item.unit_price)
                 amount = _money(qty * _num(item.unit_price))
