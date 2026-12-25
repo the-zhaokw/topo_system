@@ -1,0 +1,54 @@
+// 活动列表页面样式
+@use '@/styles/variables.scss' as *;
+
+.container {
+  min-height: 100vh;
+  background-color: $color-bg-page;
+  padding: $spacing-md $page-padding 120rpx;
+}
+
+.activityItem {
+  background: $color-bg-card;
+  border-radius: $radius-lg;
+  padding: $spacing-md;
+  margin-bottom: $spacing-md;
+  box-shadow: $shadow-card;
+  position: relative;
+  border-left: 6rpx solid $color-primary;
+}
+
+.activityType {
+  display: inline-block;
+  padding: 4rpx 16rpx;
+  background: rgba($color-primary, 0.1);
+  color: $color-primary;
+  border-radius: $radius-button;
+  font-size: $font-size-xs;
+  font-weight: $font-weight-medium;
+  margin-bottom: $spacing-sm;
+}
+
+.activityTitle {
+  display: block;
+  font-size: $font-size-md;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+  margin-bottom: 8rpx;
+  line-height: $line-height-normal;
+}
+
+.activityContent {
+  display: block;
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+  line-height: $line-height-relaxed;
+  margin-bottom: $spacing-sm;
+}
+
+.activityMeta {
+  display: block;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+  padding-top: $spacing-sm;
+  border-top: 1rpx solid $color-divider;
+}

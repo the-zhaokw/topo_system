@@ -1,0 +1,58 @@
+# Dependencies
+node_modules/
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+*.egg-info/
+.venv/
+venv/
+env/
+.python-version
+.pytest_cache/
+
+# Backend instance & runtime data
+# backend/instance/ 已被有意追踪（主数据库 topo_system.db），但本地密钥不入库
+backend/instance/*.key
+backend/instance/revoked_tokens.json
+backend/instance/search_history.json
+backend/instance/initial_admin_password.txt
+backend/instance/*.bak
+backend/instance/*.bak-*
+backend/uploads/
+backend/test_*.py
+/instance/
+
+# 打包过程的生成物（几百 MB，不入库）；backend/dist 下的 .spec/.bat/.iss/脚本属于源码，继续跟踪
+backend/dist/dist/
+backend/dist/build/
+backend/dist/__pycache__/
+
+# WorkBuddy 本地数据（工作记忆等，仅本机使用）
+.workbuddy/
+
+# Backend logs
+backend/logs/
+*.log
+
+# Frontend build artifacts
+vue-frontend/dist/
+
+# Local HTTPS dev certificate (contains private key)
+certs/
+
+# IDE / Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Environment files
+.env
+.env.local
+.env.*.local
