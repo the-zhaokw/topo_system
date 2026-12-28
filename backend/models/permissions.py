@@ -179,6 +179,13 @@ class PermissionCodes:
     MATERIAL_IMPORT = 'material:import'
     MATERIAL_EXPORT = 'material:export'
     MATERIAL_VIEW_REPORTS = 'material:view_reports'
+    MATERIAL_QUALITY_VIEW = 'material:quality_view'
+    MATERIAL_QUALITY_EDIT = 'material:quality_edit'
+    MATERIAL_QUALITY_APPROVE = 'material:quality_approve'
+    MATERIAL_APPROVE = 'material:approve'
+    MATERIAL_SCRAP_APPROVE = 'material:scrap_approve'
+    MATERIAL_ALERT_MANAGE = 'material:alert_manage'
+    MATERIAL_TRACE_VIEW = 'material:trace_view'
 
     # ==================== 合同管理 ====================
     CONTRACT_VIEW = 'contract:view'
@@ -753,6 +760,13 @@ PERMISSION_CATEGORIES = {
             (PermissionCodes.MATERIAL_IMPORT, '导入物料', '从 Excel 导入物料'),
             (PermissionCodes.MATERIAL_EXPORT, '导出物料', '导出物料数据'),
             (PermissionCodes.MATERIAL_VIEW_REPORTS, '查看报表', '查看库存价值、领用、库存周转等报表'),
+            (PermissionCodes.MATERIAL_QUALITY_VIEW, '查看质检', '查看检验单与不合格品'),
+            (PermissionCodes.MATERIAL_QUALITY_EDIT, '录入检验', '录入检验结果与不合格登记'),
+            (PermissionCodes.MATERIAL_QUALITY_APPROVE, '质量判定', '合格/让步/退货/报废裁定与 MRB 审批'),
+            (PermissionCodes.MATERIAL_APPROVE, '物料单据审批', '审批采购/领用/调拨/盘点/报废等单据'),
+            (PermissionCodes.MATERIAL_SCRAP_APPROVE, '报废终审', '大额报废终审'),
+            (PermissionCodes.MATERIAL_ALERT_MANAGE, '预警规则配置', '维护库存预警阈值与规则'),
+            (PermissionCodes.MATERIAL_TRACE_VIEW, '全链路追溯', '批次/SN 正反向追溯与召回分析'),
         ]
     },
     'contract': {

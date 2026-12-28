@@ -33,6 +33,12 @@ from api.materials import require_material_perm
 materials_erp_bp = Blueprint('materials_erp', __name__, url_prefix='/materials')
 materials_erp_api = Api(materials_erp_bp)
 
+
+@materials_erp_bp.before_request
+def _guard_erp_warehouse_scope():
+    from services.warehouse_scope import enforce_warehouse_scope
+    return enforce_warehouse_scope()
+
 READ = 'material:view'
 MASTER_WRITE = 'material:category_manage'
 DOC_CREATE = 'material:create'
@@ -141,34 +147,15 @@ def _bool_filter(query, column, value):
 
 
 def _reserved_qty(material_id, warehouse_id=None):
-    """当前有效预留量（按物料 + 仓库汇总）。"""
-    query = db.session.query(func.coalesce(func.sum(StockReservation.quantity), 0)).filter(
-        StockReservation.material_id == material_id,
-        StockReservation.status == 'active',
-    )
-    if warehouse_id:
-        query = query.filter(StockReservation.warehouse_id == warehouse_id)
-    return _num(query.scalar())
+    """当前有效预留量（收敛至 stock_service.reserved_qty）。"""
+    from services.stock_service import reserved_qty
+    return reserved_qty(material_id, warehouse_id)
 
 
 def _refresh_available(material_id, warehouse_id=None):
-    """按库存余额和实际预留重算可用量/锁定量。"""
-    from enhanced_app import Inventory
-
-    query = db.session.query(Inventory).filter(Inventory.material_id == material_id)
-    if warehouse_id:
-        query = query.filter(Inventory.warehouse_id == warehouse_id)
-    reserved = _reserved_qty(material_id, warehouse_id)
-    rows = query.all()
-    total_qty = sum(_num(r.quantity) for r in rows)
-    allocated = 0.0
-    for row in rows:
-        qty = _num(row.quantity)
-        locked = min(max(0.0, qty), max(0.0, reserved - allocated)) if total_qty else 0.0
-        allocated += locked
-        row.locked_quantity = _qty(locked)
-        row.available_quantity = _qty(max(0.0, qty - locked))
-    return rows
+    """按统一口径重算可用量/锁定量（收敛至 stock_service.refresh_available）。"""
+    from services.stock_service import refresh_available
+    return refresh_available(material_id, warehouse_id)
 
 
 def _current_cost(material_id, warehouse_id, location_id, fallback=0.0):
@@ -181,91 +168,31 @@ def _current_cost(material_id, warehouse_id, location_id, fallback=0.0):
 
 
 def _post_stock(material_id, warehouse_id, location_id, quantity,
-                unit_cost, direction, reference_no, remark=''):
-    """统一库存过账：写库存余额 + 库存流水，可用量始终按 实物-预留 计算。"""
-    from enhanced_app import Inventory, InventoryTransaction
+                unit_cost, direction, reference_no, remark='', batch_no=None,
+                serial_numbers=None, qc_status='released'):
+    """统一库存过账：收敛至 services.stock_service.post_stock()（D-03/D-04）。"""
+    from services.stock_service import post_stock
+    from services.material_support import MaterialError
 
-    quantity = _qty(quantity)
-    cost = _price(unit_cost)
-    if quantity <= 0:
-        raise ValueError('过账数量必须大于 0')
-
-    inventory = db.session.query(Inventory).filter_by(
-        material_id=material_id, warehouse_id=warehouse_id, location_id=location_id
-    ).first()
-
-    if direction == 'in':
-        if inventory:
-            old_qty = _num(inventory.quantity)
-            old_cost = _num(inventory.unit_cost)
-            new_qty = _qty(old_qty + quantity)
-            inventory.unit_cost = _price(
-                (old_qty * old_cost + quantity * cost) / new_qty if new_qty else cost)
-            inventory.quantity = new_qty
-        else:
-            inventory = Inventory(
-                material_id=material_id, warehouse_id=warehouse_id,
-                location_id=location_id, quantity=quantity,
-                available_quantity=quantity, locked_quantity=0,
-                unit_cost=cost, total_cost=_money(quantity * cost),
-            )
-            db.session.add(inventory)
-    else:
-        if not inventory:
-            raise ValueError('对应仓库/库位没有库存记录，无法出库')
-        reserved = _reserved_qty(material_id, warehouse_id)
-        available = max(0.0, _num(inventory.quantity) - reserved)
-        if available + 1e-6 < quantity:
-            raise ValueError(f'可用库存不足，当前可用 {available:g}')
-        inventory.quantity = _qty(max(0.0, _num(inventory.quantity) - quantity))
-        cost = _num(inventory.unit_cost)
-
-    inventory.total_cost = _money(_num(inventory.quantity) * _num(inventory.unit_cost))
-    _refresh_available(material_id, warehouse_id)
-
-    transaction = InventoryTransaction(
-        transaction_date=now_china(),
-        transaction_type=direction,
-        reference_no=reference_no,
-        material_id=material_id,
-        warehouse_id=warehouse_id,
-        location_id=location_id,
-        quantity=quantity,
-        unit_cost=cost,
-        total_cost=_money(quantity * cost),
-        status='completed',
-        remarks=remark,
-        created_by=_user_id(),
-    )
-    db.session.add(transaction)
-    return inventory
-
-
-def _sync_batch(material_id, warehouse_id, location_id, batch_no, quantity, direction):
-    """按物料+批次+仓库+库位同步批次数量，出库时校验批次余量。"""
-    if not batch_no:
-        return
-    quantity = _qty(quantity)
-    query = db.session.query(MaterialBatch).filter_by(
-        material_id=material_id, batch_no=batch_no,
-        warehouse_id=warehouse_id, location_id=location_id,
-    )
-    batch = query.first()
-    if direction == 'in':
-        if batch:
-            batch.quantity = _qty(_num(batch.quantity) + quantity)
-            if batch.status == 'expired':
-                batch.status = 'active'
-        else:
-            db.session.add(MaterialBatch(
-                material_id=material_id, batch_no=batch_no,
-                warehouse_id=warehouse_id, location_id=location_id,
-                quantity=quantity, status='active',
-            ))
-    elif batch:
-        if _num(batch.quantity) + 1e-6 < quantity:
-            raise ValueError(f'批次 {batch_no} 余量不足，当前 {_num(batch.quantity):g}')
-        batch.quantity = _qty(max(0.0, _num(batch.quantity) - quantity))
+    if direction not in ('in', 'out'):
+        raise ValueError(f'不支持的过账方向: {direction}')
+    line = {
+        'material_id': material_id,
+        'warehouse_id': warehouse_id,
+        'location_id': location_id,
+        'direction': direction,
+        'quantity': quantity,
+        'unit_cost': unit_cost,
+        'batch_no': batch_no or '',
+        'serial_numbers': serial_numbers or [],
+        'qc_status': qc_status,
+        'reason': remark,
+    }
+    try:
+        return post_stock(reference_no, direction, [line],
+                          operator_id=_user_id(), remark=remark, commit=False)
+    except MaterialError as exc:
+        raise ValueError(exc.message) from exc
 
 
 def _consume_reservations(order, material_id, quantity):
@@ -501,6 +428,10 @@ class SupplierListResource(Resource):
         supplier.status = data.get('status', 'active')
         supplier.created_by = _user_id()
         db.session.add(supplier)
+        db.session.flush()
+        from services.material_support import audit_log, snapshot
+        audit_log('create_supplier', 'supplier', supplier.id, after=snapshot(supplier),
+                  details={'code': supplier.code})
         db.session.commit()
         return supplier.to_dict(), 201
 
@@ -523,6 +454,8 @@ class SupplierResource(Resource):
         if not supplier:
             return {'error': '供应商不存在'}, 404
         data = request.get_json() or {}
+        from services.material_support import audit_log, snapshot
+        before = snapshot(supplier)
         for field in ('name', 'short_name', 'supplier_type', 'contact', 'phone',
                       'email', 'address', 'tax_no', 'bank', 'bank_account',
                       'payment_terms', 'status', 'remark'):
@@ -531,6 +464,8 @@ class SupplierResource(Resource):
         for field in ('lead_time_days', 'rating'):
             if field in data:
                 setattr(supplier, field, int(_num(data[field])))
+        audit_log('update_supplier', 'supplier', supplier.id, before=before,
+                  after=snapshot(supplier))
         db.session.commit()
         return supplier.to_dict()
 
@@ -917,9 +852,8 @@ class PurchaseReceiveResource(Resource):
                 ri.receipt_id = receipt.id
                 db.session.add(ri)
                 _post_stock(ri.material_id, receipt.warehouse_id, ri.location_id,
-                            ri.quantity, ri.unit_cost, 'in', receipt.gr_no, '采购收货')
-                _sync_batch(ri.material_id, receipt.warehouse_id, ri.location_id,
-                            ri.batch_no, ri.quantity, 'in')
+                            ri.quantity, ri.unit_cost, 'in', receipt.gr_no, '采购收货',
+                            batch_no=ri.batch_no)
                 _refresh_available(ri.material_id, receipt.warehouse_id)
         except ValueError as exc:
             db.session.rollback()
@@ -1170,9 +1104,9 @@ class SalesShipResource(Resource):
                 # 先释放本单对应预留，再按释放后的可用量扣减库存
                 _consume_reservations(order, di.material_id, di.quantity)
                 _post_stock(di.material_id, delivery.warehouse_id, di.location_id,
-                            di.quantity, di.unit_cost, 'out', delivery.dn_no, '销售发货')
-                _sync_batch(di.material_id, delivery.warehouse_id, di.location_id,
-                            di.batch_no, di.quantity, 'out')
+                            di.quantity, di.unit_cost, 'out', delivery.dn_no, '销售发货',
+                            batch_no=di.batch_no,
+                            serial_numbers=di.serial_numbers if hasattr(di, 'serial_numbers') else None)
         except ValueError as exc:
             db.session.rollback()
             return {'error': str(exc)}, 400
@@ -1358,6 +1292,13 @@ class BomListResource(Resource):
         data = request.get_json() or {}
         if not data.get('name') or not data.get('product_material_id'):
             return {'error': 'BOM 名称和成品物料必填'}, 400
+        from services.material_support import parse_dt
+        version = data.get('version') or '1.0'
+        if db.session.query(MaterialBom).filter_by(
+                product_material_id=int(data['product_material_id']),
+                version=version).first():
+            return {'error': f'成品物料已存在版本 {version} 的 BOM，请新建版本并关联 ECN',
+                    'code': 'MASTER_DATA_CONFLICT'}, 409
         try:
             items = _bom_items_from_payload(data.get('items') or [])
         except ValueError as exc:
@@ -1365,7 +1306,8 @@ class BomListResource(Resource):
         bom = MaterialBom(
             bom_no=_next_no(MaterialBom, MaterialBom.bom_no, 'BOM'),
             name=data['name'], product_material_id=int(data['product_material_id']),
-            version=data.get('version') or '1.0', status=data.get('status', 'active'),
+            version=version, status=data.get('status', 'active'),
+            effective_from=parse_dt(data.get('effective_from')) if hasattr(MaterialBom, 'effective_from') else None,
             remark=data.get('remark'), created_by=_user_id(),
         )
         db.session.add(bom)
@@ -1373,6 +1315,8 @@ class BomListResource(Resource):
         for item in items:
             item.bom_id = bom.id
             db.session.add(item)
+        from services.material_support import audit_log, snapshot
+        audit_log('create_bom', 'bom', bom.id, after=bom.to_dict(with_items=True))
         db.session.commit()
         return bom.to_dict(with_items=True), 201
 
@@ -1390,8 +1334,13 @@ class BomResource(Resource):
         row = db.session.get(MaterialBom, bom_id)
         if not row:
             return {'error': 'BOM 不存在'}, 404
+        if row.status == 'active':
+            return {'error': '已生效 BOM 不可直接修改，须新建版本并关联 ECN',
+                    'code': 'DOC_STATE_INVALID'}, 409
         data = request.get_json() or {}
-        for field in ('name', 'version', 'status', 'remark'):
+        from services.material_support import audit_log, snapshot
+        before = snapshot(row)
+        for field in ('name', 'version', 'status', 'remark', 'ecn_no', 'base_qty'):
             if field in data:
                 setattr(row, field, data[field])
         if data.get('product_material_id'):
@@ -1407,6 +1356,7 @@ class BomResource(Resource):
             for item in items:
                 item.bom_id = row.id
                 db.session.add(item)
+        audit_log('update_bom', 'bom', row.id, before=before, after=snapshot(row))
         db.session.commit()
         return row.to_dict(with_items=True)
 

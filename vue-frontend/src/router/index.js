@@ -49,6 +49,7 @@ const MaterialBatchList = () => import('@/views/MaterialBatchList.vue')
 const StockReservationList = () => import('@/views/StockReservationList.vue')
 const MaterialBomList = () => import('@/views/MaterialBomList.vue')
 const ErpReport = () => import('@/views/ErpReport.vue')
+const MaterialFlowHub = () => import('@/views/MaterialFlowHub.vue')
 
 // 合同管理组件
 const ContractList = () => import('@/views/ContractList.vue')
@@ -697,6 +698,98 @@ const routes = [
         name: 'MaterialReport',
         component: MaterialReport,
         meta: { requiresAuth: true }
+      },
+      // v2.0 全链路业务页面
+      {
+        path: 'stock-documents',
+        name: 'StockDocuments',
+        component: MaterialFlowHub,
+        props: { kind: 'stock-documents' },
+        meta: { requiresAuth: true, permission: 'material:inventory_view' }
+      },
+      {
+        path: 'scrap-orders',
+        name: 'ScrapOrders',
+        component: MaterialFlowHub,
+        props: { kind: 'scrap-orders' },
+        meta: { requiresAuth: true, permission: 'material:inventory_view' }
+      },
+      {
+        path: 'inspections',
+        name: 'Inspections',
+        component: MaterialFlowHub,
+        props: { kind: 'inspections' },
+        meta: { requiresAuth: true, permission: 'material:quality_view' }
+      },
+      {
+        path: 'nonconformities',
+        name: 'Nonconformities',
+        component: MaterialFlowHub,
+        props: { kind: 'nonconformities' },
+        meta: { requiresAuth: true, permission: 'material:quality_view' }
+      },
+      {
+        path: 'alerts',
+        name: 'MaterialAlerts',
+        component: MaterialFlowHub,
+        props: { kind: 'alerts' },
+        meta: { requiresAuth: true, permission: 'material:inventory_view' }
+      },
+      {
+        path: 'alert-rules',
+        name: 'AlertRules',
+        component: MaterialFlowHub,
+        props: { kind: 'alert-rules' },
+        meta: { requiresAuth: true, permission: 'material:alert_manage' }
+      },
+      {
+        path: 'trace',
+        name: 'MaterialTrace',
+        component: MaterialFlowHub,
+        props: { kind: 'trace' },
+        meta: { requiresAuth: true, permission: 'material:trace_view' }
+      },
+      {
+        path: 'approvals',
+        name: 'MaterialApprovals',
+        component: MaterialFlowHub,
+        props: { kind: 'approvals' },
+        meta: { requiresAuth: true, permission: 'material:approve' }
+      },
+      {
+        path: 'spec-templates',
+        name: 'SpecTemplates',
+        component: MaterialFlowHub,
+        props: { kind: 'spec-templates' },
+        meta: { requiresAuth: true, permission: 'material:category_manage' }
+      },
+      {
+        path: 'versions',
+        name: 'MaterialVersions',
+        component: MaterialFlowHub,
+        props: { kind: 'versions' },
+        meta: { requiresAuth: true, permission: 'material:edit' }
+      },
+      {
+        path: 'supplier-performance',
+        name: 'SupplierPerformance',
+        component: MaterialFlowHub,
+        props: { kind: 'supplier-performance' },
+        meta: { requiresAuth: true, permission: 'material:view_reports' }
+      },
+      {
+        path: 'reports-hub',
+        name: 'MaterialReportsHub',
+        component: MaterialFlowHub,
+        props: { kind: 'reports' },
+        meta: { requiresAuth: true, permission: 'material:view_reports' }
+      },
+      {
+        path: 'validation-rules',
+        name: 'MaterialValidationRules',
+        component: MaterialFlowHub,
+        props: { kind: 'validation-rules' },
+        meta: { requiresAuth: true, permission: 'material:view' }
       }
     ]
   },

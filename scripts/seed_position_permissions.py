@@ -135,6 +135,7 @@ EXEC_READ = [
     "risk:view@ALL", "risk:view_matrix@ALL", "risk:view_statistics@ALL",
     "contract:view@ALL", "contract:view_finance@ALL", "contract:view_statistics@ALL",
     "material:view@ALL", "material:inventory_view@ALL", "material:view_reports@ALL",
+    "material:quality_view@ALL", "material:trace_view@ALL",
     "attendance:view@ALL", "attendance:report@ALL",
     "department:view@ALL", "department:member_view@ALL",
     "statistics:view@ALL", "data:export@ALL", "audit:view@ALL", "audit:export@ALL",
@@ -145,6 +146,34 @@ EXEC_APPROVE = [
     "contract:approve@ALL", "attendance:leave_approve@ALL",
     "attendance:overtime_approve@ALL", "attendance:exception_approve@ALL",
     "worklog:review@ALL",
+    "material:approve@ALL", "material:scrap_approve@ALL", "material:quality_approve@ALL",
+]
+
+# 物料专业职位权限片段（SoD：制单/质检/审批/终审分离）
+MAT_BASE_READ = [
+    "material:view@ALL", "material:inventory_view@ALL", "material:view_reports@ALL",
+    "material:quality_view@ALL", "material:trace_view@ALL",
+]
+MAT_MASTER = MAT_BASE_READ + [
+    "material:category_manage@ALL", "material:create@ALL", "material:edit@ALL",
+    "material:delete@ALL", "material:alert_manage@ALL", "material:export@ALL",
+    "material:approve@ALL",
+]
+MAT_PURCHASE = MAT_BASE_READ + [
+    "material:create@ALL", "material:edit@ALL", "material:export@ALL",
+    "material:alert_manage@ALL",
+]
+MAT_WAREHOUSE = MAT_BASE_READ + [
+    "material:warehouse_manage@ALL", "material:inventory_edit@ALL",
+    "material:serial_manage@ALL", "material:create@ALL", "material:edit@ALL",
+    "material:import@ALL", "material:export@ALL",
+]
+MAT_QUALITY = MAT_BASE_READ + [
+    "material:quality_edit@ALL", "material:quality_approve@ALL",
+    "material:serial_manage@ALL", "material:export@ALL",
+]
+MAT_PLAN = MAT_BASE_READ + [
+    "material:alert_manage@ALL", "material:export@ALL", "material:approve@ALL",
 ]
 
 # ---------------------------------------------------------------------------
@@ -310,6 +339,28 @@ POSITION_PLANS = {
                      "knowledge:view@ALL", "activity:view@ALL", "department:view@ALL",
                  ],
                  note="最小可用集；也是「无职位用户」的兜底口径。"),
+
+    # ---- 物料专业职位（v2.0，职责分离 SoD） ----
+    "物料管理员": dict(tier="L3", is_admin=0, is_manager=0, scope="ALL",
+                  modules=M_DEFAULT12 + ["module:material"],
+                  grants=MAT_MASTER + SELF_SERVICE,
+                  note="分类编码、规格模板、版本/替代/BOM 发布与物料生效审批；不负责实物收发。"),
+    "采购专员": dict(tier="L4a", is_admin=0, is_manager=0, scope="ALL",
+                 modules=M_DEFAULT12 + ["module:material"],
+                 grants=MAT_PURCHASE + SELF_SERVICE,
+                 note="PR/PO/供应商资料维护与跟单；无 PO 终审权（SoD）。"),
+    "仓管员": dict(tier="L4a", is_admin=0, is_manager=0, scope="ALL",
+                modules=M_DEFAULT12 + ["module:material"],
+                grants=MAT_WAREHOUSE + SELF_SERVICE,
+                note="仓库/库位、收发、退料、调拨、盘点执行；无审批权（SoD）。"),
+    "质量检验员": dict(tier="L4a", is_admin=0, is_manager=0, scope="ALL",
+                  modules=M_DEFAULT12 + ["module:material"],
+                  grants=MAT_QUALITY + SELF_SERVICE,
+                  note="IQC/IPQC/OQC 检验与质量裁定；不参与实物收发。"),
+    "计划员": dict(tier="L4a", is_admin=0, is_manager=0, scope="ALL",
+                modules=M_DEFAULT12 + ["module:material"],
+                grants=MAT_PLAN + SELF_SERVICE,
+                note="预警规则、齐套与采购计划、盘点差异复核。"),
 }
 
 # 允许 is_admin=1 的职位白名单

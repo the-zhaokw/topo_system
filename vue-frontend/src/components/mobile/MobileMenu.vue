@@ -115,6 +115,45 @@
           <el-menu-item index="/materials/reports">
             <span>物料报表</span>
           </el-menu-item>
+          <el-menu-item index="/materials/stock-documents">
+            <span>库存单据工作台</span>
+          </el-menu-item>
+          <el-menu-item index="/materials/scrap-orders">
+            <span>报废处置</span>
+          </el-menu-item>
+          <el-menu-item index="/materials/inspections">
+            <span>检验管理</span>
+          </el-menu-item>
+          <el-menu-item index="/materials/nonconformities">
+            <span>不合格与 MRB</span>
+          </el-menu-item>
+          <el-menu-item index="/materials/alerts">
+            <span>预警中心</span>
+          </el-menu-item>
+          <el-menu-item index="/materials/trace">
+            <span>全链路追溯</span>
+          </el-menu-item>
+          <el-menu-item index="/materials/approvals">
+            <span>物料审批中心</span>
+          </el-menu-item>
+          <el-menu-item index="/materials/spec-templates">
+            <span>规格参数模板</span>
+          </el-menu-item>
+          <el-menu-item index="/materials/versions">
+            <span>版本与替代</span>
+          </el-menu-item>
+          <el-menu-item index="/materials/alert-rules">
+            <span>预警规则</span>
+          </el-menu-item>
+          <el-menu-item index="/materials/supplier-performance">
+            <span>供应商绩效</span>
+          </el-menu-item>
+          <el-menu-item index="/materials/reports-hub">
+            <span>全链路报表与导出</span>
+          </el-menu-item>
+          <el-menu-item index="/materials/validation-rules">
+            <span>校验规则与SoD</span>
+          </el-menu-item>
         </el-sub-menu>
 
         <el-sub-menu v-if="currentUser && hasModule('module:contract')" index="contracts">

@@ -109,7 +109,8 @@ def _guard_materials():
             'code': 'PERMISSION_DENIED',
             'required_permission': code,
         }), 403
-    return None
+    from services.warehouse_scope import enforce_warehouse_scope
+    return enforce_warehouse_scope()
 materials_api = Api(materials_bp)
 
 
@@ -456,6 +457,10 @@ class MaterialResource(Resource):
         )
         
         db.session.add(material)
+        db.session.flush()
+        from services.material_support import audit_log, snapshot
+        audit_log('create_material', 'material', material.id, after=snapshot(material),
+                  details={'code': material.code, 'doc_no': material.code})
         db.session.commit()
         
         return self._serialize_material(material, db), 201
@@ -471,7 +476,23 @@ class MaterialResource(Resource):
             return {'error': '物料不存在'}, 404
             
         data = request.get_json()
-            
+        from services.material_support import audit_log, snapshot
+
+        # R-MAT-04：已产生库存交易后禁止修改编码/单位/追溯策略/分类，技术变更走 ECN
+        has_tx = db.session.query(InventoryTransaction.id).filter_by(
+            material_id=material_id).first() is not None
+        locked_fields = {'material_code', 'unit', 'category_id', 'trace_mode'}
+        if has_tx and any(k in data and data[k] != getattr(
+                material, 'code' if k == 'material_code' else k, None)
+                for k in locked_fields):
+            return {'error': '物料已产生库存交易，禁止修改编码/单位/分类/追溯策略，请走 ECN 版本变更',
+                    'code': 'MASTER_DATA_CONFLICT'}, 409
+        # R-MAT-01：物料生效必须走审批，禁止直接改为 active
+        if data.get('status') == 'active' and material.status != 'active':
+            return {'error': '物料生效须通过 /materials/{id}/approve 审批流程',
+                    'code': 'DOC_STATE_INVALID'}, 409
+        before = snapshot(material)
+
         # 更新字段
         if 'material_code' in data:
             # 检查物料编码是否重复（排除当前物料）
@@ -507,6 +528,8 @@ class MaterialResource(Resource):
         if 'status' in data:
             material.status = data['status']
             
+        audit_log('update_material', 'material', material.id, before=before,
+                  after=snapshot(material), details={'doc_no': material.code})
         db.session.commit()
             
         return {
@@ -537,7 +560,11 @@ class MaterialResource(Resource):
         if serial_numbers:
             return {'error': '该物料存在序列号记录，无法删除'}, 400
             
+        from services.material_support import audit_log, snapshot
+        before = snapshot(material)
         db.session.delete(material)
+        audit_log('delete_material', 'material', material_id, before=before,
+                  details={'code': before['code'], 'doc_no': before['code']})
         db.session.commit()
             
         return {'message': '物料删除成功'}
@@ -968,7 +995,9 @@ class InventoryResource(Resource):
             query = query.filter(Inventory.material_id == material_id)
         if warehouse_id:
             query = query.filter_by(warehouse_id=warehouse_id)
-            
+        from services.warehouse_scope import apply_warehouse_scope
+        query = apply_warehouse_scope(query, Inventory)
+
         # 获取总数
         total = query.count()
             
@@ -1203,66 +1232,114 @@ class InventoryTransactionResource(Resource):
         return [self._serialize_transaction(transaction, db) for transaction in transactions]
     
     def post(self, transaction_id=None):
-        """创建库存交易（入库、出库、调拨）"""
+        """创建库存交易（入库、出库、调拨）——统一收敛至 post_stock()（D-03/D-04/D-09）"""
         from enhanced_app import app
+        from services.stock_service import post_stock, pick_fefo
+        from services.material_support import MaterialError, qty as _qty, price as _price, next_doc_no
+        from models.materials_flow import StockDocument
         db = get_db()
         MaterialCategory, Material, Warehouse, Location, Inventory, SerialNumber, InventoryTransaction, _ = get_models()
         data = request.get_json() or {}
-            
-        # 验证必填字段
+
         required_fields = ['transaction_type', 'material_id', 'warehouse_id', 'quantity']
         for field in required_fields:
             if field not in data or not data[field]:
-                return {'error': f'字段{field}是必填的'}, 400
-            
-        # 检查物料是否存在
-        material = db.session.get(Material, data['material_id'])
-        if not material:
-            return {'error': '物料不存在'}, 400
-            
-        # 验证交易类型
-        valid_transaction_types = ['in', 'out', 'transfer']
-        if data['transaction_type'] not in valid_transaction_types:
-            return {'error': f'交易类型必须是以下之一: {valid_transaction_types}'}, 400
-            
-        # 验证仓库和库位
-        warehouse = db.session.get(Warehouse, data['warehouse_id'])
-        if not warehouse:
-            return {'error': '仓库不存在'}, 400
-        if data.get('location_id'):
-            location = db.session.get(Location, data['location_id'])
-            if not location:
-                return {'error': '库位不存在'}, 400
-        elif data['transaction_type'] in ('in', 'transfer'):
-            return {'error': '入库/调拨交易必须指定库位'}, 400
-            
-        # 调拨交易需要额外验证目标仓库/库位
-        if data['transaction_type'] == 'transfer':
-            if not data.get('to_warehouse_id'):
-                return {'error': '调拨交易必须指定目标仓库'}, 400
-            to_warehouse = db.session.get(Warehouse, data['to_warehouse_id'])
-            if not to_warehouse:
-                return {'error': '目标仓库不存在'}, 400
-            if data.get('to_location_id'):
-                to_location = db.session.get(Location, data['to_location_id'])
-                if not to_location:
-                    return {'error': '目标库位不存在'}, 400
-            else:
-                return {'error': '调拨交易必须指定目标库位'}, 400
-            
-        # 执行库存操作
+                return {'error': f'字段{field}是必填的', 'code': 'VALIDATION_ERROR'}, 400
+
+        if data['transaction_type'] not in ('in', 'out', 'transfer'):
+            return {'error': '交易类型必须是以下之一: [\'in\', \'out\', \'transfer\']',
+                    'code': 'VALIDATION_ERROR'}, 400
+
+        idempotency_key = request.headers.get('Idempotency-Key') or data.get('idempotency_key')
+        doc_no = data.get('reference_no') or next_doc_no(StockDocument, StockDocument.doc_no,
+                                                        {'in': 'IN', 'out': 'OUT', 'transfer': 'TRF'}[data['transaction_type']])
+        quantity = _qty(data['quantity'])
+        if quantity <= 0:
+            return {'error': '交易数量必须大于 0', 'code': 'VALIDATION_ERROR'}, 400
+
+        sn_value = data.get('serial_number')
+        sn_list = data.get('serial_numbers') or ([sn_value] if sn_value else [])
+        base_line = {
+            'material_id': data['material_id'],
+            'warehouse_id': data['warehouse_id'],
+            'location_id': data.get('location_id'),
+            'direction': 'in' if data['transaction_type'] == 'in' else 'out',
+            'quantity': quantity,
+            'unit_cost': _price(data.get('unit_cost') or 0),
+            'batch_no': data.get('batch_no') or '',
+            'serial_numbers': sn_list,
+            'qc_status': data.get('qc_status') or 'released',
+            'expiry_date': data.get('expiry_date'),
+            'manufacture_date': data.get('manufacture_date'),
+            'supplier_id': data.get('supplier_id'),
+            'supplier_lot_no': data.get('supplier_lot_no'),
+            'reason': data.get('remarks') or data.get('notes'),
+        }
+
         try:
             if data['transaction_type'] == 'in':
-                result = self._process_inbound_transaction(data, db)
+                lines = [base_line]
+                doc_type = 'in'
             elif data['transaction_type'] == 'out':
-                result = self._process_outbound_transaction(data, db)
+                # 未指定库位时按 FEFO 自动拣配（支持跨库位分批）
+                lines = []
+                remaining = quantity
+                plan = pick_fefo(data['material_id'], data['warehouse_id'], quantity,
+                                 location_id=data.get('location_id'),
+                                 batch_no=data.get('batch_no') or None)
+                for inv, take, batch in plan:
+                    lines.append(dict(base_line, location_id=inv.location_id,
+                                      batch_no=inv.batch_no or '', quantity=take,
+                                      unit_cost=_price(data.get('unit_cost') or inv.unit_cost or 0)))
+                doc_type = 'out'
             else:
-                result = self._process_transfer_transaction(data, db)
-                
-            return result
+                if not data.get('to_warehouse_id') or not data.get('to_location_id'):
+                    return {'error': '调拨交易必须指定目标仓库和目标库位',
+                            'code': 'VALIDATION_ERROR'}, 400
+                plan = pick_fefo(data['material_id'], data['warehouse_id'], quantity,
+                                 location_id=data.get('location_id'),
+                                 batch_no=data.get('batch_no') or None)
+                lines = [dict(base_line, location_id=inv.location_id,
+                              batch_no=inv.batch_no or '', quantity=take,
+                              unit_cost=_price(data.get('unit_cost') or inv.unit_cost or 0),
+                              direction='out') for inv, take, _ in plan]
+                lines += [dict(base_line, warehouse_id=data['to_warehouse_id'],
+                               location_id=data['to_location_id'], batch_no=data.get('batch_no') or '',
+                               direction='in', quantity=take) for _, take, _ in plan]
+                doc_type = 'transfer'
+
+            result = post_stock(doc_no, doc_type, lines,
+                                operator_id=self._resolve_created_by(data),
+                                idempotency_key=idempotency_key,
+                                remark=data.get('remarks') or data.get('notes') or '')
+            if result.get('idempotent'):
+                doc = db.session.get(StockDocument, result['document_id'])
+                existing_tx = db.session.query(InventoryTransaction).filter_by(
+                    reference_no=doc.doc_no if doc else doc_no).first()
+                return {
+                    'id': existing_tx.id if existing_tx else None,
+                    'transaction_type': data['transaction_type'],
+                    'material_id': data['material_id'],
+                    'doc_no': doc.doc_no if doc else doc_no,
+                    'idempotent': True,
+                    'message': '幂等命中，返回原过账结果',
+                }, 200
+            tx = db.session.get(InventoryTransaction, result['transaction_ids'][0])
+            material = db.session.get(Material, data['material_id'])
+            return {
+                'id': tx.id if tx else None,
+                'transaction_type': data['transaction_type'],
+                'material_id': data['material_id'],
+                'material_name': material.name if material else '',
+                'doc_no': doc_no,
+                'message': '库存交易创建成功',
+            }, 201
+        except MaterialError as e:
+            db.session.rollback()
+            return e.to_response()
         except Exception as e:
             db.session.rollback()
-            return {'error': f'库存操作失败: {str(e)}'}, 500
+            return {'error': f'库存操作失败: {str(e)}', 'code': 'VALIDATION_ERROR'}, 400
     
     @staticmethod
     def _resolve_created_by(data):
@@ -1278,226 +1355,6 @@ class InventoryTransactionResource(Resource):
             return int(value)
         except (TypeError, ValueError):
             return None
-    
-    def _process_inbound_transaction(self, data, db):
-        """处理入库交易"""
-        MaterialCategory, Material, Warehouse, Location, Inventory, SerialNumber, InventoryTransaction, _ = get_models()
-        quantity = float(data['quantity'])
-        
-        # 查找或创建库存记录
-        inventory = db.session.query(Inventory).filter_by(
-            material_id=data['material_id'],
-            warehouse_id=data['warehouse_id'],
-            location_id=data.get('location_id')
-        ).first()
-        
-        if inventory:
-            # 更新现有库存
-            inventory.quantity = float(inventory.quantity or 0) + quantity
-            inventory.available_quantity = float(inventory.available_quantity or 0) + quantity
-        else:
-            # 创建新库存记录
-            inventory = Inventory(
-                material_id=data['material_id'],
-                warehouse_id=data['warehouse_id'],
-                location_id=data.get('location_id'),
-                quantity=quantity,
-                available_quantity=quantity,
-                locked_quantity=0,
-                unit_cost=float(data.get('unit_cost') or 0)
-            )
-            db.session.add(inventory)
-        
-        # 创建交易记录
-        transaction = InventoryTransaction(
-            transaction_type='in',
-            material_id=data['material_id'],
-            warehouse_id=data['warehouse_id'],
-            location_id=data.get('location_id'),
-            quantity=quantity,
-            unit_cost=float(data.get('unit_cost') or 0),
-            reference_no=data.get('reference_no', ''),
-            remarks=data.get('remarks', '') or data.get('notes', ''),
-            created_by=self._resolve_created_by(data),
-            created_at=naive_now()
-        )
-        db.session.add(transaction)
-        
-        # 如果有序列号，更新序列号状态
-        if data.get('serial_number'):
-            serial_number = db.session.query(SerialNumber).filter_by(
-                serial_number=data['serial_number']
-            ).first()
-            if serial_number:
-                serial_number.status = 'available'
-                serial_number.warehouse_id = data['warehouse_id']
-                serial_number.location_id = data.get('location_id')
-        
-        db.session.commit()
-        
-        return {
-            'id': transaction.id,
-            'transaction_type': transaction.transaction_type,
-            'material_id': transaction.material_id,
-            'material_name': db.session.get(Material, data['material_id']).name,
-            'message': '入库交易创建成功'
-        }, 201
-    
-    def _process_outbound_transaction(self, data, db):
-        """处理出库交易"""
-        MaterialCategory, Material, Warehouse, Location, Inventory, SerialNumber, InventoryTransaction, _ = get_models()
-        quantity = float(data['quantity'])
-        
-        # 查找库存记录（未指定库位时取该仓库下的第一条库存）
-        inventory_query = db.session.query(Inventory).filter_by(
-            material_id=data['material_id'],
-            warehouse_id=data['warehouse_id']
-        )
-        if data.get('location_id'):
-            inventory_query = inventory_query.filter_by(location_id=data['location_id'])
-        inventory = inventory_query.order_by(Inventory.id.asc()).first()
-        
-        if not inventory:
-            return {'error': '库存记录不存在'}, 400
-        
-        # 检查库存数量是否足够
-        available_quantity = float(inventory.quantity or 0) - float(inventory.locked_quantity or 0)
-        if available_quantity < quantity:
-            return {'error': f'库存不足，可用数量: {available_quantity}'}, 400
-        
-        # 更新库存
-        inventory.quantity = float(inventory.quantity or 0) - quantity
-        inventory.available_quantity = max(0, float(inventory.available_quantity or 0) - quantity)
-        
-        # 创建交易记录
-        transaction = InventoryTransaction(
-            transaction_type='out',
-            material_id=data['material_id'],
-            warehouse_id=data['warehouse_id'],
-            location_id=data.get('location_id'),
-            quantity=quantity,
-            unit_cost=float(data.get('unit_cost') or 0),
-            reference_no=data.get('reference_no', ''),
-            remarks=data.get('remarks', '') or data.get('notes', ''),
-            created_by=self._resolve_created_by(data),
-            created_at=naive_now()
-        )
-        db.session.add(transaction)
-        
-        # 如果有序列号，更新序列号状态
-        if data.get('serial_number'):
-            serial_number = db.session.query(SerialNumber).filter_by(
-                serial_number=data['serial_number']
-            ).first()
-            if serial_number:
-                serial_number.status = 'in_use'
-                serial_number.warehouse_id = None
-                serial_number.location_id = None
-        
-        db.session.commit()
-        
-        return {
-            'id': transaction.id,
-            'transaction_type': transaction.transaction_type,
-            'material_id': transaction.material_id,
-            'material_name': db.session.get(Material, data['material_id']).name,
-            'message': '出库交易创建成功'
-        }, 201
-    
-    def _process_transfer_transaction(self, data, db):
-        """处理调拨交易"""
-        MaterialCategory, Material, Warehouse, Location, Inventory, SerialNumber, InventoryTransaction, _ = get_models()
-        quantity = float(data['quantity'])
-        
-        # 查找源库存记录（未指定库位时取该仓库下的第一条库存）
-        from_inventory_query = db.session.query(Inventory).filter_by(
-            material_id=data['material_id'],
-            warehouse_id=data['warehouse_id']
-        )
-        if data.get('location_id'):
-            from_inventory_query = from_inventory_query.filter_by(location_id=data['location_id'])
-        from_inventory = from_inventory_query.order_by(Inventory.id.asc()).first()
-        
-        if not from_inventory:
-            return {'error': '源库存记录不存在'}, 400
-        
-        # 检查源库存数量是否足够
-        available_quantity = float(from_inventory.quantity or 0) - float(from_inventory.locked_quantity or 0)
-        if available_quantity < quantity:
-            return {'error': f'源库存不足，可用数量: {available_quantity}'}, 400
-        
-        # 更新源库存
-        from_inventory.quantity = float(from_inventory.quantity or 0) - quantity
-        from_inventory.available_quantity = max(0, float(from_inventory.available_quantity or 0) - quantity)
-        
-        # 查找或创建目标库存记录
-        to_inventory = db.session.query(Inventory).filter_by(
-            material_id=data['material_id'],
-            warehouse_id=data['to_warehouse_id'],
-            location_id=data.get('to_location_id')
-        ).first()
-        
-        if to_inventory:
-            # 更新目标库存
-            to_inventory.quantity = float(to_inventory.quantity or 0) + quantity
-            to_inventory.available_quantity = float(to_inventory.available_quantity or 0) + quantity
-        else:
-            # 创建目标库存记录
-            to_inventory = Inventory(
-                material_id=data['material_id'],
-                warehouse_id=data['to_warehouse_id'],
-                location_id=data.get('to_location_id'),
-                quantity=quantity,
-                available_quantity=quantity,
-                locked_quantity=0
-            )
-            db.session.add(to_inventory)
-        
-        # 创建出库交易记录（源仓库）
-        out_transaction = InventoryTransaction(
-            transaction_type='out',
-            material_id=data['material_id'],
-            warehouse_id=data['warehouse_id'],
-            location_id=data.get('location_id'),
-            quantity=quantity,
-            reference_no=data.get('reference_no', ''),
-            remarks=data.get('remarks', '') or data.get('notes', ''),
-            created_by=self._resolve_created_by(data),
-            created_at=naive_now()
-        )
-        # 创建入库交易记录（目标仓库）
-        in_transaction = InventoryTransaction(
-            transaction_type='in',
-            material_id=data['material_id'],
-            warehouse_id=data['to_warehouse_id'],
-            location_id=data.get('to_location_id'),
-            quantity=quantity,
-            reference_no=data.get('reference_no', ''),
-            remarks=data.get('remarks', '') or data.get('notes', ''),
-            created_by=self._resolve_created_by(data),
-            created_at=naive_now()
-        )
-        db.session.add(out_transaction)
-        db.session.add(in_transaction)
-        
-        # 如果有序列号，更新序列号位置
-        if data.get('serial_number'):
-            serial_number = db.session.query(SerialNumber).filter_by(
-                serial_number=data['serial_number']
-            ).first()
-            if serial_number:
-                serial_number.warehouse_id = data['to_warehouse_id']
-                serial_number.location_id = data.get('to_location_id')
-        
-        db.session.commit()
-        
-        return {
-            'id': out_transaction.id,
-            'transaction_type': 'transfer',
-            'material_id': out_transaction.material_id,
-            'material_name': db.session.get(Material, data['material_id']).name,
-            'message': '调拨交易创建成功'
-        }, 201
     
     def put(self, transaction_id):
         """更新库存交易记录"""
@@ -1527,20 +1384,19 @@ class InventoryTransactionResource(Resource):
             return {'error': f'更新交易记录失败: {str(e)}'}, 500
     
     def delete(self, transaction_id):
-        """删除库存交易记录"""
+        """禁止物理删除已过账流水（D-02），改走红字冲销。"""
         from enhanced_app import app
         db = get_db()
         transaction = db.session.get(InventoryTransaction, transaction_id)
         if not transaction:
-            return {'error': '交易记录不存在'}, 404
-            
-        try:
-            db.session.delete(transaction)
-            db.session.commit()
-            return {'message': '交易记录删除成功'}
-        except Exception as e:
-            db.session.rollback()
-            return {'error': f'删除交易记录失败: {str(e)}'}, 500
+            return {'error': '交易记录不存在', 'code': 'NOT_FOUND'}, 404
+        return {
+            'error': '库存流水为不可变账，禁止物理删除；请通过红字冲销单纠正',
+            'code': 'TRANSACTION_IMMUTABLE',
+            'details': {'transaction_id': transaction_id,
+                        'reference_no': transaction.reference_no,
+                        'suggestion': 'POST /api/materials/stock-documents/{id}/reverse'},
+        }, 409
     
     def _serialize_transaction(self, transaction, db):
         """序列化交易对象"""
@@ -1794,10 +1650,11 @@ class MaterialRelationshipResource(Resource):
             if field not in data or not data[field]:
                 return {'error': f'字段{field}是必填的'}, 400
             
-        # 检查关系是否已存在
+        # D-06：去重必须包含 relationship_type
         existing_relationship = db.session.query(MaterialRelationship).filter_by(
             source_material_id=data['source_material_id'],
-            target_material_id=data['target_material_id']
+            target_material_id=data['target_material_id'],
+            relationship_type=data['relationship_type'],
         ).first()
             
         if existing_relationship:
@@ -1907,23 +1764,16 @@ class SerialNumberTraceResource(Resource):
         current_location = db.session.get(Location, serial_number_obj.location_id) if serial_number_obj.location_id else None
         current_warehouse = db.session.get(Warehouse, serial_number_obj.warehouse_id) if serial_number_obj.warehouse_id else None
             
-        # 获取关联的交易记录
-        transactions = []
-        if serial_number_obj.transaction_id:
-            transaction = db.session.get(InventoryTransaction, serial_number_obj.transaction_id)
-            if transaction:
-                transactions.append(transaction)
-        # 补充该物料在同一仓库下的交易记录，便于查看流转轨迹
-        if serial_number_obj.material_id:
-            related = db.session.query(InventoryTransaction).filter_by(
-                material_id=serial_number_obj.material_id
-            ).order_by(InventoryTransaction.created_at.asc()).limit(100).all()
-            existing_ids = {t.id for t in transactions}
-            transactions.extend([t for t in related if t.id not in existing_ids])
-            
-        # 获取关系记录
-        relationships = []
-            
+        # D-08：基于 erp_sn_events 精准单件事件轨迹，不再混入同物料交易
+        from models.materials_flow import SnEvent, SnBinding
+        events = db.session.query(SnEvent).filter_by(
+            serial_number=serial_number
+        ).order_by(SnEvent.event_time.asc(), SnEvent.id.asc()).all()
+        bindings = db.session.query(SnBinding).filter(
+            (SnBinding.serial_number == serial_number) |
+            (SnBinding.parent_sn == serial_number)
+        ).order_by(SnBinding.created_at.desc()).all()
+
         return {
             'serial_number': serial_number_obj.serial_number,
             'material_info': {
@@ -1935,8 +1785,22 @@ class SerialNumberTraceResource(Resource):
             'current_status': serial_number_obj.status,
             'current_location': current_location.name if current_location else '',
             'current_warehouse': current_warehouse.name if current_warehouse else '',
-            'transaction_history': [self._serialize_transaction_for_trace(t, db) for t in transactions],
-            'relationship_history': []
+            'batch_no': serial_number_obj.batch_no,
+            'warranty_start': to_utc_iso(serial_number_obj.warranty_start),
+            'warranty_end': to_utc_iso(serial_number_obj.warranty_end),
+            'event_history': [e.to_dict() for e in events],
+            'transaction_history': [{
+                'transaction_type': e.event_type,
+                'transaction_type_cn': e.event_type,
+                'reference_no': e.doc_no,
+                'from_status': e.from_status,
+                'to_status': e.to_status,
+                'from_location': e.from_location,
+                'to_location': e.to_location,
+                'created_by': e.operator_id,
+                'created_at': to_utc_iso(e.event_time),
+            } for e in events],
+            'relationship_history': [b.to_dict() for b in bindings],
         }
     
     def _serialize_transaction_for_trace(self, transaction, db):
@@ -2099,115 +1963,69 @@ class MaterialAlertReportResource(Resource):
     method_decorators = {'get': [require_material_perm('material:view_reports')]}
 
     def get(self):
-        """获取物料预警报表"""
-        from enhanced_app import app
+        """获取物料预警报表（与 /alerts 统一基于 erp_inventory_alerts，修复 D-01）"""
+        from enhanced_app import app, MaterialCategory
+        from models.materials_flow import InventoryAlert
         db = get_db()
-        MaterialCategory, Material, Warehouse, _, Inventory, _, InventoryTransaction, _ = get_models()
-            
-        # 获取查询参数
-        alert_type = request.args.get('alert_type')  # low_stock, over_stock, stagnant
+
+        alert_type = request.args.get('alert_type')
         warehouse_id = request.args.get('warehouse_id')
         category_id = request.args.get('category_id')
-            
-        # 低库存预警（库存数量低于安全库存）
-        low_stock_alerts = db.session.query(
-            Material.code.label('material_code'),
-            Material.name,
-            Material.safety_stock,
-            func.sum(Inventory.quantity).label('current_stock'),
-            Warehouse.name.label('warehouse_name'),
-            MaterialCategory.name.label('category_name')
-        ).join(
-            Inventory, Material.id == Inventory.material_id
-        ).join(
-            Warehouse, Inventory.warehouse_id == Warehouse.id
-        ).join(
-            MaterialCategory, Material.category_id == MaterialCategory.id
-        ).group_by(
-            Material.id, Material.code, Material.name, Material.safety_stock,
-            Warehouse.name, MaterialCategory.name
-        ).having(
-            func.sum(Inventory.quantity) < Material.safety_stock
-        )
-            
-        # 超储预警（模型未定义最大库存，以安全库存的3倍作为超储阈值）
-        over_stock_alerts = db.session.query(
-            Material.code.label('material_code'),
-            Material.name,
-            Material.safety_stock,
-            func.sum(Inventory.quantity).label('current_stock'),
-            Warehouse.name.label('warehouse_name'),
-            MaterialCategory.name.label('category_name')
-        ).join(
-            Inventory, Material.id == Inventory.material_id
-        ).join(
-            Warehouse, Inventory.warehouse_id == Warehouse.id
-        ).join(
-            MaterialCategory, Material.category_id == MaterialCategory.id
-        ).group_by(
-            Material.id, Material.code, Material.name, Material.safety_stock,
-            Warehouse.name, MaterialCategory.name
-        ).having(
-            func.sum(Inventory.quantity) > Material.safety_stock * 3
-        )
-            
-        # 呆滞料预警（长期未发生移动的物料）
-        stagnant_alerts = db.session.query(
-            Material.code.label('material_code'),
-            Material.name,
-            func.max(InventoryTransaction.created_at).label('last_transaction_date'),
-            func.sum(Inventory.quantity).label('current_stock'),
-            Warehouse.name.label('warehouse_name'),
-            MaterialCategory.name.label('category_name')
-        ).join(
-            Inventory, Material.id == Inventory.material_id
-        ).join(
-            Warehouse, Inventory.warehouse_id == Warehouse.id
-        ).join(
-            MaterialCategory, Material.category_id == MaterialCategory.id
-        ).outerjoin(
-            InventoryTransaction, Material.id == InventoryTransaction.material_id
-        ).group_by(
-            Material.id, Material.code, Material.name, Warehouse.name, MaterialCategory.name
-        ).having(
-            (func.max(InventoryTransaction.created_at) < (naive_now() - timedelta(days=90))) |
-            (func.max(InventoryTransaction.created_at).is_(None))
-        )
-            
-        # 应用过滤条件
+        status = request.args.get('status', 'active')
+
+        query = db.session.query(InventoryAlert, Material, Warehouse, MaterialCategory).outerjoin(
+            Material, InventoryAlert.material_id == Material.id
+        ).outerjoin(Warehouse, InventoryAlert.warehouse_id == Warehouse.id
+        ).outerjoin(MaterialCategory, Material.category_id == MaterialCategory.id)
+        if status:
+            query = query.filter(InventoryAlert.status == status)
+        if alert_type:
+            query = query.filter(InventoryAlert.alert_type == alert_type)
         if warehouse_id:
-            low_stock_alerts = low_stock_alerts.filter(Inventory.warehouse_id == warehouse_id)
-            over_stock_alerts = over_stock_alerts.filter(Inventory.warehouse_id == warehouse_id)
-            stagnant_alerts = stagnant_alerts.filter(Inventory.warehouse_id == warehouse_id)
-            
+            query = query.filter(InventoryAlert.warehouse_id == warehouse_id)
         if category_id:
-            low_stock_alerts = low_stock_alerts.filter(Material.category_id == category_id)
-            over_stock_alerts = over_stock_alerts.filter(Material.category_id == category_id)
-            stagnant_alerts = stagnant_alerts.filter(Material.category_id == category_id)
-            
-        # 根据预警类型返回对应的数据
-        if alert_type == 'low_stock':
-            results = low_stock_alerts.all()
-            alert_data = [self._serialize_low_stock_alert(row) for row in results]
-        elif alert_type == 'over_stock':
-            results = over_stock_alerts.all()
-            alert_data = [self._serialize_over_stock_alert(row) for row in results]
-        elif alert_type == 'stagnant':
-            results = stagnant_alerts.all()
-            alert_data = [self._serialize_stagnant_alert(row) for row in results]
-        else:
-            # 返回所有预警类型
-            low_results = low_stock_alerts.all()
-            over_results = over_stock_alerts.all()
-            stagnant_results = stagnant_alerts.all()
-                
-            alert_data = {
-                'low_stock_alerts': [self._serialize_low_stock_alert(row) for row in low_results],
-                'over_stock_alerts': [self._serialize_over_stock_alert(row) for row in over_results],
-                'stagnant_alerts': [self._serialize_stagnant_alert(row) for row in stagnant_results]
+            query = query.filter(Material.category_id == category_id)
+        rows = query.order_by(InventoryAlert.last_triggered_at.desc()).limit(500).all()
+
+        def serialize(alert, material, warehouse, category):
+            return {
+                'id': alert.id,
+                'alert_type': alert.alert_type,
+                'alert_type_cn': self._ALERT_CN.get(alert.alert_type, alert.alert_type),
+                'severity': alert.severity,
+                'status': alert.status,
+                'material_code': material.code if material else '',
+                'material_name': material.name if material else '',
+                'category_name': category.name if category else '',
+                'warehouse_name': warehouse.name if warehouse else '',
+                'current_stock': float(alert.current_value or 0),
+                'threshold_value': float(alert.threshold_value or 0),
+                'safety_stock': float(alert.threshold_value or 0) if alert.alert_type == 'low_stock' else 0,
+                'max_stock': float(alert.threshold_value or 0) if alert.alert_type == 'over_stock' else 0,
+                'message': alert.message,
+                'title': alert.title,
+                'created_at': to_utc_iso(alert.first_triggered_at),
             }
-            
-        return alert_data
+
+        data = [serialize(a, m, w, c) for a, m, w, c in rows]
+        if alert_type:
+            return data
+        return {
+            'low_stock_alerts': [x for x in data if x['alert_type'] == 'low_stock'],
+            'over_stock_alerts': [x for x in data if x['alert_type'] == 'over_stock'],
+            'stagnant_alerts': [x for x in data if x['alert_type'] == 'stagnant'],
+            'alerts': data,
+            'total': len(data),
+        }
+
+    _ALERT_CN = {
+        'low_stock': '低库存预警', 'over_stock': '超储预警', 'stagnant': '呆滞料预警',
+        'reorder_point': '再订货点预警', 'expiry': '临期/过期预警',
+        'qc_timeout': '质检超期', 'po_overdue': '采购逾期',
+        'transfer_timeout': '调拨在途超时', 'check_variance': '盘点差异未闭环',
+        'cert_expiry': '供应商资质到期', 'return_overdue': '退料逾期',
+        'sn_anomaly': '序列号异常',
+    }
     
     def _serialize_low_stock_alert(self, row):
         """序列化低库存预警数据"""
@@ -2419,7 +2237,8 @@ class InventoryCheckResource(Resource):
             return {'error': '盘点记录不存在'}, 404
             
         new_status = data.get('status')
-        if new_status is not None and new_status not in ('draft', 'counting', 'completed'):
+        if new_status is not None and new_status not in (
+                'draft', 'counting', 'reviewing', 'pending_approval', 'completed', 'cancelled'):
             return {'error': '无效的盘点状态'}, 400
 
         # 更新盘点明细；未提交的行保持未盘点状态，不能默认写成盘亏 0。
@@ -2461,14 +2280,72 @@ class InventoryCheckResource(Resource):
             if unchecked:
                 db.session.rollback()
                 return {'error': f'还有 {unchecked} 项未录入实盘数量，不能完成盘点'}, 400
+            # D-05：差异审批通过后生成盘盈/盘亏调整单并过账，禁止直接改 inventories.quantity
+            from services.stock_service import post_stock
+            from services.material_support import (
+                MaterialError, qty as _qty, price as _price,
+                next_doc_no, current_user_id, audit_log,
+            )
+            from models.materials_flow import StockDocument
+            details = db.session.query(InventoryCheckDetail).filter_by(check_id=check_id).all()
+            # 按物料+仓库+库位分组：实盘汇总与账面实际库存比较，避免 system_quantity
+            # 与账面不一致时产生无依据的盘亏（账实一致口径 §18.3）
+            groups = {}
+            for d in details:
+                key = (d.material_id, d.warehouse_id, d.location_id)
+                groups.setdefault(key, []).append(d)
+            lines = []
+            for key, group in groups.items():
+                material_id, warehouse_id, location_id = key
+                actual_sum = _qty(sum(float(d.actual_quantity or 0) for d in group))
+                inv_rows = db.session.query(Inventory).filter_by(
+                    material_id=material_id, warehouse_id=warehouse_id,
+                    location_id=location_id).all()
+                book_qty = _qty(sum(float(r.quantity or 0) for r in inv_rows))
+                variance = _qty(actual_sum - book_qty)
+                unit_cost = _price(group[0].unit_cost or (inv_rows[0].unit_cost if inv_rows else 0) or 0)
+                group[0].variance_quantity = variance
+                group[0].variance_amount = round(variance * unit_cost, 2)
+                for d in group[1:]:
+                    d.variance_quantity = 0
+                    d.variance_amount = 0
+                for d in group:
+                    d.adjustment_doc_no = check.check_no
+                    d.approved_by = current_user_id()
+                    d.approved_at = now_china()
+                if abs(variance) < 1e-6:
+                    continue
+                lines.append({
+                    'material_id': material_id,
+                    'warehouse_id': warehouse_id,
+                    'location_id': location_id,
+                    'batch_no': inv_rows[0].batch_no if inv_rows else '',
+                    'direction': 'in' if variance > 0 else 'out',
+                    'quantity': abs(variance),
+                    'unit_cost': unit_cost,
+                    'reason': group[0].reason or '盘点差异调整',
+                })
+            if lines:
+                adj_no = next_doc_no(StockDocument, StockDocument.doc_no, 'CHK')
+                try:
+                    post_stock(adj_no, 'adjustment', lines,
+                               operator_id=current_user_id(),
+                               idempotency_key=f'check:{check_id}:{check.check_no}',
+                               remark=f'盘点差异调整 {check.check_no}',
+                               commit=False)
+                except MaterialError as e:
+                    db.session.rollback()
+                    return e.to_response()
             check.status = 'completed'
             check.completed_at = now_china()
+            check.variance_quantity = round(sum(float(d.variance_quantity or 0) for d in details), 3)
+            check.variance_amount = round(sum(float(d.variance_amount or 0) for d in details), 2)
         elif new_status:
             check.status = new_status
 
         db.session.commit()
-            
-        return {'message': '盘点单更新成功'}
+
+        return {'message': '盘点单更新成功', 'status': check.status}
     
     def delete(self, check_id):
         """删除盘点单"""
@@ -2498,66 +2375,43 @@ class InventoryAlertResource(Resource):
     method_decorators = {'get': [require_material_perm('material:inventory_view')]}
 
     def get(self):
-        """获取库存预警信息"""
+        """获取库存预警信息（D-01：统一基于 erp_inventory_alerts，字段口径一致）"""
         from enhanced_app import app
+        from models.materials_flow import InventoryAlert
         db = get_db()
-        MaterialCategory, Material, Warehouse, _, Inventory, _, InventoryTransaction, _ = get_models()
-            
-        # 获取低库存预警（库存数量低于安全库存）
-        low_stock_alerts = db.session.query(
-            Material.code,
-            Material.name,
-            Material.safety_stock,
-            func.sum(Inventory.quantity).label('current_stock'),
-            Warehouse.name.label('warehouse_name')
-        ).join(
-            Inventory, Material.id == Inventory.material_id
-        ).join(
-            Warehouse, Inventory.warehouse_id == Warehouse.id
-        ).group_by(
-            Material.id, Material.code, Material.name, Material.safety_stock, Warehouse.name
-        ).having(
-            func.sum(Inventory.quantity) < Material.safety_stock
-        ).all()
-            
-        # 获取呆滞料预警（长期未发生移动的物料）
-        stagnant_materials = db.session.query(
-            Material.code,
-            Material.name,
-            func.max(InventoryTransaction.created_at).label('last_transaction_date'),
-            func.sum(Inventory.quantity).label('current_stock'),
-            Warehouse.name.label('warehouse_name')
-        ).join(
-            Inventory, Material.id == Inventory.material_id
-        ).join(
-            Warehouse, Inventory.warehouse_id == Warehouse.id
-        ).outerjoin(
-            InventoryTransaction, Material.id == InventoryTransaction.material_id
-        ).group_by(
-            Material.id, Material.code, Material.name, Warehouse.name
-        ).having(
-            (func.max(InventoryTransaction.created_at) < (naive_now() - timedelta(days=90))) |
-            (func.max(InventoryTransaction.created_at).is_(None))
-        ).all()
-            
-        return {
-            'low_stock_alerts': [{
-                'material_code': row.material_code,
-                'material_name': row.name,
-                'safety_stock': float(row.safety_stock),
-                'current_stock': float(row.current_stock or 0),
-                'warehouse_name': row.warehouse_name,
-                'alert_type': '低库存预警'
-            } for row in low_stock_alerts],
-            'stagnant_alerts': [{
-                'material_code': row.material_code,
-                'material_name': row.name,
-                'last_transaction_date': to_utc_iso(row.last_transaction_date) if row.last_transaction_date else '无交易记录',
-                'current_stock': float(row.current_stock or 0),
-                'warehouse_name': row.warehouse_name,
-                'alert_type': '呆滞料预警'
-            } for row in stagnant_materials]
-        }
+        query = db.session.query(InventoryAlert, Material, Warehouse).outerjoin(
+            Material, InventoryAlert.material_id == Material.id
+        ).outerjoin(Warehouse, InventoryAlert.warehouse_id == Warehouse.id)
+        status = request.args.get('status')
+        if status:
+            query = query.filter(InventoryAlert.status == status)
+        else:
+            query = query.filter(InventoryAlert.status == 'active')
+        rows = query.order_by(InventoryAlert.last_triggered_at.desc()).limit(500).all()
+
+        alerts = [{
+            'id': alert.id,
+            'rule_code': alert.rule_code,
+            'alert_type': alert.alert_type,
+            'severity': alert.severity,
+            'status': alert.status,
+            'material_id': alert.material_id,
+            'material_code': material.code if material else '',
+            'material_name': material.name if material else '',
+            'warehouse_name': warehouse.name if warehouse else '',
+            'current_value': float(alert.current_value or 0),
+            'threshold_value': float(alert.threshold_value or 0),
+            'title': alert.title,
+            'message': alert.message,
+            'doc_no': alert.doc_no,
+            'first_triggered_at': to_utc_iso(alert.first_triggered_at),
+            'last_triggered_at': to_utc_iso(alert.last_triggered_at),
+        } for alert, material, warehouse in rows]
+
+        from api.materials_flow import alerts_list
+        payload = alerts_list()
+        payload['alerts'] = alerts
+        return payload
 
 # 物料导入导出 API (F-004-08)
 @materials_bp.route('/export', methods=['GET'])
@@ -2623,7 +2477,13 @@ def export_materials():
     output.seek(0)
         
     filename = f"materials_{naive_now().strftime('%Y%m%d_%H%M%S')}.xlsx"
-        
+
+    from services.material_support import audit_log
+    audit_log('export_materials', 'material_export', None,
+              details={'category_id': category_id, 'row_count': len(materials),
+                       'filename': filename})
+    db.session.commit()
+
     return output.getvalue(), 200, {
         'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         'Content-Disposition': f'attachment; filename={filename}'
@@ -2701,7 +2561,7 @@ def import_materials():
                     supplier=row_data.get('供应商', ''),
                     supplier_code=row_data.get('供应商编码', ''),
                     unit_cost=float(row_data.get('单价', 0) or 0),
-                    status='active'
+                    status='draft'  # R-MAT-05：导入统一进入 draft，需审批后生效
                 )
                     
                 db.session.add(material)
@@ -2710,6 +2570,10 @@ def import_materials():
             except Exception as e:
                 error_rows.append(f"第{row_num}行: {str(e)}")
             
+        from services.material_support import audit_log
+        audit_log('import_materials', 'material_export', None,
+                  details={'filename': file.filename, 'imported_count': imported_count,
+                           'error_rows': error_rows})
         db.session.commit()
             
         return jsonify({

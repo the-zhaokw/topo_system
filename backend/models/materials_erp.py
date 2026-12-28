@@ -102,6 +102,12 @@ class Supplier(db.Model):
     lead_time_days = Column(Integer, default=0)
     rating = Column(Integer, default=3)
     status = Column(String(20), default='active')
+    qualification_status = Column(String(20), default='none')
+    qualified_category_ids = Column(Text)
+    business_license_no = Column(String(100))
+    license_expiry = Column(DateTime)
+    on_time_rate = Column(Float, default=100.0)
+    quality_pass_rate = Column(Float, default=100.0)
     remark = Column(Text)
     created_by = Column(Integer, ForeignKey('users.id'))
     created_at = Column(DateTime, default=naive_now)
@@ -117,7 +123,14 @@ class Supplier(db.Model):
             'address': self.address, 'tax_no': self.tax_no, 'bank': self.bank,
             'bank_account': self.bank_account, 'payment_terms': self.payment_terms,
             'lead_time_days': self.lead_time_days, 'rating': self.rating,
-            'status': self.status, 'remark': self.remark,
+            'status': self.status,
+            'qualification_status': self.qualification_status,
+            'qualified_category_ids': self.qualified_category_ids,
+            'business_license_no': self.business_license_no,
+            'license_expiry': _iso(self.license_expiry),
+            'on_time_rate': self.on_time_rate,
+            'quality_pass_rate': self.quality_pass_rate,
+            'remark': self.remark,
             'created_by': self.created_by,
             'created_at': _iso(self.created_at), 'updated_at': _iso(self.updated_at),
         }
@@ -136,6 +149,9 @@ class SupplierMaterial(db.Model):
     currency = Column(String(10), default='CNY')
     moq = Column(Float, default=1.0)
     lead_time_days = Column(Integer, default=0)
+    effective_from = Column(DateTime, default=naive_now)
+    effective_to = Column(DateTime)
+    is_preferred = Column(Boolean, default=False)
     status = Column(String(20), default='active')
     remark = Column(Text)
     created_at = Column(DateTime, default=naive_now)
@@ -151,8 +167,11 @@ class SupplierMaterial(db.Model):
             'material_code': self.material.code if self.material else None,
             'supplier_sku': self.supplier_sku, 'price': self.price,
             'currency': self.currency, 'moq': self.moq,
-            'lead_time_days': self.lead_time_days, 'status': self.status,
-            'remark': self.remark,
+            'lead_time_days': self.lead_time_days,
+            'effective_from': _iso(self.effective_from),
+            'effective_to': _iso(self.effective_to),
+            'is_preferred': bool(self.is_preferred),
+            'status': self.status, 'remark': self.remark,
             'created_at': _iso(self.created_at), 'updated_at': _iso(self.updated_at),
         }
 
@@ -234,6 +253,11 @@ class PurchaseOrder(db.Model):
     expected_date = Column(DateTime)
     status = Column(String(20), default='draft')  # draft/pending/approved/partial/received/rejected/cancelled
     total_amount = Column(Float, default=0.0)
+    contract_no = Column(String(100))
+    payment_terms = Column(String(100))
+    incoterm = Column(String(30))
+    buyer_id = Column(Integer, ForeignKey('users.id'))
+    confirmed_date = Column(DateTime)
     approved_by = Column(Integer, ForeignKey('users.id'))
     approved_at = Column(DateTime)
     remark = Column(Text)
@@ -251,6 +275,9 @@ class PurchaseOrder(db.Model):
             'requisition_id': self.requisition_id,
             'order_date': _iso(self.order_date), 'expected_date': _iso(self.expected_date),
             'status': self.status, 'total_amount': self.total_amount,
+            'contract_no': self.contract_no, 'payment_terms': self.payment_terms,
+            'incoterm': self.incoterm, 'buyer_id': self.buyer_id,
+            'confirmed_date': _iso(self.confirmed_date),
             'approved_by': self.approved_by, 'approved_at': _iso(self.approved_at),
             'remark': self.remark, 'created_by': self.created_by,
             'created_at': _iso(self.created_at), 'updated_at': _iso(self.updated_at),
@@ -270,6 +297,8 @@ class PurchaseOrderItem(db.Model):
     material_id = Column(Integer, ForeignKey('materials.id'), nullable=False)
     quantity = Column(Float, nullable=False, default=0.0)
     received_quantity = Column(Float, default=0.0)
+    inspected_quantity = Column(Float, default=0.0)
+    rejected_quantity = Column(Float, default=0.0)
     unit_price = Column(Float, default=0.0)
     tax_rate = Column(Float, default=0.0)
     amount = Column(Float, default=0.0)
@@ -284,6 +313,8 @@ class PurchaseOrderItem(db.Model):
             'material_code': self.material.code if self.material else None,
             'unit': self.material.unit if self.material else None,
             'quantity': self.quantity, 'received_quantity': self.received_quantity,
+            'inspected_quantity': self.inspected_quantity,
+            'rejected_quantity': self.rejected_quantity,
             'unit_price': self.unit_price, 'tax_rate': self.tax_rate,
             'amount': self.amount, 'remark': self.remark,
         }
@@ -483,7 +514,11 @@ class DeliveryNoteItem(db.Model):
 class MaterialBatch(db.Model):
     """物料批次 / 效期管理"""
     __tablename__ = 'erp_material_batches'
-    __table_args__ = {'extend_existing': True}
+    __table_args__ = (
+        UniqueConstraint('material_id', 'batch_no', 'warehouse_id', 'location_id',
+                         name='uq_erp_material_batch_loc'),
+        {'extend_existing': True},
+    )
 
     id = Column(Integer, primary_key=True)
     material_id = Column(Integer, ForeignKey('materials.id'), nullable=False)
@@ -493,7 +528,17 @@ class MaterialBatch(db.Model):
     quantity = Column(Float, default=0.0)
     manufacture_date = Column(DateTime)
     expiry_date = Column(DateTime)
-    status = Column(String(20), default='active')  # active/expired/blocked
+    status = Column(String(20), default='active')  # active/expired/blocked/scrapped/recalled
+    supplier_id = Column(Integer, ForeignKey('erp_suppliers.id'))
+    supplier_lot_no = Column(String(100))
+    qc_status = Column(String(20), default='released')  # pending/released/blocked/nonconforming
+    lock_status = Column(String(20), default='none')  # none/quality_hold/recall/expiry_hold
+    msl_level = Column(Integer)
+    bake_hours = Column(Float)
+    bake_expiry_at = Column(DateTime)
+    coa_url = Column(String(500))
+    rohs_report_url = Column(String(500))
+    inspection_id = Column(Integer, ForeignKey('erp_inspections.id'))
     remark = Column(Text)
     created_at = Column(DateTime, default=naive_now)
     updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)
@@ -515,7 +560,14 @@ class MaterialBatch(db.Model):
             'location_id': self.location_id, 'quantity': self.quantity,
             'manufacture_date': _iso(self.manufacture_date),
             'expiry_date': _iso(self.expiry_date), 'days_left': days_left,
-            'status': self.status, 'remark': self.remark,
+            'status': self.status,
+            'supplier_id': self.supplier_id, 'supplier_lot_no': self.supplier_lot_no,
+            'qc_status': self.qc_status, 'lock_status': self.lock_status,
+            'msl_level': self.msl_level, 'bake_hours': self.bake_hours,
+            'bake_expiry_at': _iso(self.bake_expiry_at),
+            'coa_url': self.coa_url, 'rohs_report_url': self.rohs_report_url,
+            'inspection_id': self.inspection_id,
+            'remark': self.remark,
             'created_at': _iso(self.created_at), 'updated_at': _iso(self.updated_at),
         }
 
@@ -566,7 +618,14 @@ class MaterialBom(db.Model):
     name = Column(String(255), nullable=False)
     product_material_id = Column(Integer, ForeignKey('materials.id'), nullable=False)
     version = Column(String(20), default='1.0')
+    ecn_no = Column(String(50))
+    effective_from = Column(DateTime, default=naive_now)
+    effective_to = Column(DateTime)
+    base_qty = Column(Float, default=1.0)
+    bom_level = Column(Integer, default=1)
     status = Column(String(20), default='active')
+    approved_by = Column(Integer, ForeignKey('users.id'))
+    approved_at = Column(DateTime)
     remark = Column(Text)
     created_by = Column(Integer, ForeignKey('users.id'))
     created_at = Column(DateTime, default=naive_now)
@@ -581,8 +640,13 @@ class MaterialBom(db.Model):
             'product_material_id': self.product_material_id,
             'product_material_name': self.product_material.name if self.product_material else None,
             'product_material_code': self.product_material.code if self.product_material else None,
-            'version': self.version, 'status': self.status, 'remark': self.remark,
-            'created_by': self.created_by,
+            'version': self.version, 'ecn_no': self.ecn_no,
+            'effective_from': _iso(self.effective_from),
+            'effective_to': _iso(self.effective_to),
+            'base_qty': self.base_qty, 'bom_level': self.bom_level,
+            'status': self.status,
+            'approved_by': self.approved_by, 'approved_at': _iso(self.approved_at),
+            'remark': self.remark, 'created_by': self.created_by,
             'created_at': _iso(self.created_at), 'updated_at': _iso(self.updated_at),
         }
         if with_items:
@@ -601,6 +665,12 @@ class MaterialBomItem(db.Model):
     quantity = Column(Float, nullable=False, default=1.0)
     unit = Column(String(20))
     loss_rate = Column(Float, default=0.0)
+    position_no = Column(String(50))
+    is_key = Column(Boolean, default=False)
+    substitute_group = Column(String(50))
+    phase_in_date = Column(DateTime)
+    phase_out_date = Column(DateTime)
+    version_id = Column(Integer, ForeignKey('erp_material_versions.id'))
     remark = Column(Text)
 
     material = relationship('Material')
@@ -611,5 +681,11 @@ class MaterialBomItem(db.Model):
             'material_name': self.material.name if self.material else None,
             'material_code': self.material.code if self.material else None,
             'quantity': self.quantity, 'unit': self.unit,
-            'loss_rate': self.loss_rate, 'remark': self.remark,
+            'loss_rate': self.loss_rate,
+            'position_no': self.position_no, 'is_key': bool(self.is_key),
+            'substitute_group': self.substitute_group,
+            'phase_in_date': _iso(self.phase_in_date),
+            'phase_out_date': _iso(self.phase_out_date),
+            'version_id': self.version_id,
+            'remark': self.remark,
         }

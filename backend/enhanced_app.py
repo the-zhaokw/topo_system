@@ -1869,9 +1869,14 @@ class MaterialCategory(db.Model):
     description = Column(Text)  # 分类描述
     parent_id = Column(Integer, ForeignKey('material_categories.id'))  # 父分类ID
     level = Column(Integer, default=1)  # 分类级别
+    sort_order = Column(Integer, default=0)  # 同级展示排序
+    code_prefix = Column(String(8))  # 物料编码类别码，如 EQ/BD/OP
+    # 逻辑关联 erp_spec_templates.id（不设数据库级外键，避免与模板 category_id 形成循环依赖）
+    spec_template_id = Column(Integer)
+    status = Column(String(20), default='active')  # active/inactive
     created_at = Column(DateTime, default=naive_now)  # 创建时间
     updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)  # 更新时间
-    
+
     # 关系
     parent = relationship("MaterialCategory", remote_side=[id], backref="children")
     materials = relationship("Material", backref="category", cascade="all, delete-orphan")
@@ -1884,6 +1889,10 @@ class MaterialCategory(db.Model):
             'description': self.description,
             'parent_id': self.parent_id,
             'level': self.level,
+            'sort_order': self.sort_order or 0,
+            'code_prefix': self.code_prefix,
+            'spec_template_id': self.spec_template_id,
+            'status': self.status or 'active',
             'created_at': to_utc_iso(self.created_at) if self.created_at else None,
             'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
@@ -1904,7 +1913,19 @@ class Material(db.Model):
     supplier = Column(String(255))  # 供应商
     supplier_code = Column(String(100))  # 供应商物料编码
     unit_cost = Column(Float, default=0.0)  # 默认单位成本
-    status = Column(String(20), default='active')  # 状态
+    status = Column(String(20), default='active')  # draft/pending/active/inactive/discontinued/obsolete
+    material_type = Column(String(20), default='component')  # finished_goods/semi_finished/board/component/raw/packaging/tooling/software
+    trace_mode = Column(String(20), default='batch')  # serial/batch/none/both
+    default_warehouse_id = Column(Integer, ForeignKey('warehouses.id'))
+    reorder_point = Column(Float)
+    max_stock = Column(Float)
+    standard_lead_time_days = Column(Integer, default=0)
+    shelf_life_days = Column(Integer)
+    is_sensitive = Column(Boolean, default=False)
+    revision = Column(String(20), default='A')
+    effective_from = Column(DateTime)
+    effective_to = Column(DateTime)
+    version = Column(Integer, default=1)  # 乐观锁
     created_by = Column(Integer, ForeignKey('users.id'))  # 创建人ID
     created_at = Column(DateTime, default=naive_now)  # 创建时间
     updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)  # 更新时间
@@ -1930,6 +1951,18 @@ class Material(db.Model):
             'supplier_code': self.supplier_code,
             'unit_cost': self.unit_cost,
             'status': self.status,
+            'material_type': self.material_type or 'component',
+            'trace_mode': self.trace_mode or 'batch',
+            'default_warehouse_id': self.default_warehouse_id,
+            'reorder_point': self.reorder_point,
+            'max_stock': self.max_stock,
+            'standard_lead_time_days': self.standard_lead_time_days or 0,
+            'shelf_life_days': self.shelf_life_days,
+            'is_sensitive': bool(self.is_sensitive),
+            'revision': self.revision or 'A',
+            'effective_from': to_utc_iso(self.effective_from) if self.effective_from else None,
+            'effective_to': to_utc_iso(self.effective_to) if self.effective_to else None,
+            'version': self.version or 1,
             'created_by': self.created_by,
             'created_at': to_utc_iso(self.created_at) if self.created_at else None,
             'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
@@ -1946,8 +1979,9 @@ class Warehouse(db.Model):
     location = Column(String(255))  # 仓库位置
     contact = Column(String(100))  # 联系人
     phone = Column(String(20))  # 联系电话
+    warehouse_type = Column(String(20), default='raw')  # raw/wip/finished/spare/defective/scrap/vmi
     description = Column(Text)  # 仓库描述
-    status = Column(String(20), default='active')  # 状态
+    status = Column(String(20), default='active')  # active/inactive/frozen
     created_by = Column(Integer, ForeignKey('users.id'))  # 创建人ID
     created_at = Column(DateTime, default=naive_now)  # 创建时间
     updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)  # 更新时间
@@ -1965,6 +1999,7 @@ class Warehouse(db.Model):
             'location': self.location,
             'contact': self.contact,
             'phone': self.phone,
+            'warehouse_type': self.warehouse_type or 'raw',
             'description': self.description,
             'status': self.status,
             'created_by': self.created_by,
@@ -1986,8 +2021,9 @@ class Location(db.Model):
     rack = Column(String(50))  # 货架
     level = Column(String(50))  # 层级
     capacity = Column(Integer, default=0)  # 容量
-    type = Column(String(20))  # 库位类型
-    status = Column(String(20), default='active')  # 状态
+    type = Column(String(20))  # qualified/inspection/quarantine/nonconforming/return/scrap/slow_moving/vmi
+    batch_rule = Column(String(20), default='fefo')  # fifo/fefo/none
+    status = Column(String(20), default='active')  # active/frozen/disabled
     description = Column(Text)  # 库位描述
     created_at = Column(DateTime, default=naive_now)  # 创建时间
     updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)  # 更新时间
@@ -2007,6 +2043,7 @@ class Location(db.Model):
             'level': self.level,
             'capacity': self.capacity,
             'type': self.type,
+            'batch_rule': self.batch_rule or 'fefo',
             'status': self.status,
             'description': self.description,
             'created_at': to_utc_iso(self.created_at) if self.created_at else None,
@@ -2027,9 +2064,15 @@ class Inventory(db.Model):
     total_cost = Column(Float, default=0.0)  # 总成本
     available_quantity = Column(Float, default=0.0)  # 可用数量
     locked_quantity = Column(Float, default=0.0)  # 锁定数量
+    batch_no = Column(String(100), default='')  # 批次号
+    qc_status = Column(String(20), default='released')  # released/pending/blocked/nonconforming
+    frozen_quantity = Column(Float, default=0.0)  # 盘点/质量冻结量
+    last_in_date = Column(DateTime)  # 最近入库时间
+    last_out_date = Column(DateTime)  # 最近出库/领用时间
+    version = Column(Integer, default=1)  # 乐观锁
     created_at = Column(DateTime, default=naive_now)  # 创建时间
     updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)  # 更新时间
-    
+
     def to_dict(self):
         return {
             'id': self.id,
@@ -2041,6 +2084,12 @@ class Inventory(db.Model):
             'total_cost': self.total_cost,
             'available_quantity': self.available_quantity,
             'locked_quantity': self.locked_quantity,
+            'batch_no': self.batch_no or '',
+            'qc_status': self.qc_status or 'released',
+            'frozen_quantity': self.frozen_quantity or 0,
+            'last_in_date': to_utc_iso(self.last_in_date) if self.last_in_date else None,
+            'last_out_date': to_utc_iso(self.last_out_date) if self.last_out_date else None,
+            'version': self.version or 1,
             'created_at': to_utc_iso(self.created_at) if self.created_at else None,
             'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
@@ -2057,9 +2106,18 @@ class SerialNumber(db.Model):
     warehouse_id = Column(Integer, ForeignKey('warehouses.id'))  # 仓库ID
     location_id = Column(Integer, ForeignKey('locations.id'))  # 库位ID
     transaction_id = Column(Integer, ForeignKey('inventory_transactions.id'))  # 交易ID
+    batch_no = Column(String(100))
+    supplier_id = Column(Integer, ForeignKey('erp_suppliers.id'))
+    manufacture_date = Column(DateTime)
+    expiry_date = Column(DateTime)
+    warranty_start = Column(DateTime)
+    warranty_end = Column(DateTime)
+    project_id = Column(Integer)
+    work_order_no = Column(String(100))
+    customer = Column(String(255))
     created_at = Column(DateTime, default=naive_now)  # 创建时间
     updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)  # 更新时间
-    
+
     # 关系
     warehouse = relationship("Warehouse")
     location = relationship("Location")
@@ -2073,6 +2131,15 @@ class SerialNumber(db.Model):
             'warehouse_id': self.warehouse_id,
             'location_id': self.location_id,
             'transaction_id': self.transaction_id,
+            'batch_no': self.batch_no,
+            'supplier_id': self.supplier_id,
+            'manufacture_date': to_utc_iso(self.manufacture_date) if self.manufacture_date else None,
+            'expiry_date': to_utc_iso(self.expiry_date) if self.expiry_date else None,
+            'warranty_start': to_utc_iso(self.warranty_start) if self.warranty_start else None,
+            'warranty_end': to_utc_iso(self.warranty_end) if self.warranty_end else None,
+            'project_id': self.project_id,
+            'work_order_no': self.work_order_no,
+            'customer': self.customer,
             'created_at': to_utc_iso(self.created_at) if self.created_at else None,
             'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
@@ -2127,7 +2194,11 @@ class InventoryTransaction(db.Model):
 # 物料关系模型
 class MaterialRelationship(db.Model):
     __tablename__ = 'material_relationships'
-    __table_args__ = {'extend_existing': True}
+    __table_args__ = (
+        UniqueConstraint('source_material_id', 'target_material_id', 'relationship_type',
+                         name='uq_material_relationship_scope'),
+        {'extend_existing': True},
+    )
 
     id = Column(Integer, primary_key=True)
     source_material_id = Column(Integer, ForeignKey('materials.id'), nullable=False)  # 源物料ID
@@ -2170,6 +2241,10 @@ class InventoryCheck(db.Model):
     variance_amount = Column(Float, default=0.0)  # 差异金额
     checked_by = Column(Integer, ForeignKey('users.id'))  # 盘点人ID
     approved_by = Column(Integer, ForeignKey('users.id'))  # 审核人ID
+    frozen_at = Column(DateTime)
+    frozen_by = Column(Integer, ForeignKey('users.id'))
+    blind_count = Column(Boolean, default=False)
+    recheck_count = Column(Integer, default=0)
     created_at = Column(DateTime, default=naive_now)  # 创建时间
     updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)  # 更新时间
     
@@ -2196,6 +2271,10 @@ class InventoryCheck(db.Model):
             'variance_amount': self.variance_amount,
             'checked_by': self.checked_by,
             'approved_by': self.approved_by,
+            'frozen_at': to_utc_iso(self.frozen_at) if self.frozen_at else None,
+            'frozen_by': self.frozen_by,
+            'blind_count': bool(self.blind_count),
+            'recheck_count': self.recheck_count or 0,
             'created_at': to_utc_iso(self.created_at) if self.created_at else None,
             'updated_at': to_utc_iso(self.updated_at) if self.updated_at else None
         }
@@ -2220,6 +2299,9 @@ class InventoryCheckDetail(db.Model):
     variance_amount = Column(Float, default=0.0)  # 差异金额
     reason = Column(Text)  # 差异原因
     status = Column(String(20), default='pending')  # 处理状态
+    approved_by = Column(Integer, ForeignKey('users.id'))
+    approved_at = Column(DateTime)
+    adjustment_doc_no = Column(String(50))
     created_at = Column(DateTime, default=naive_now)  # 创建时间
     updated_at = Column(DateTime, default=naive_now, onupdate=naive_now)  # 更新时间
     
@@ -3742,8 +3824,10 @@ class CustomReportTemplate(db.Model):
 
 def init_models():
     """初始化模型类（现在所有模型都在这里定义）"""
-    # 导入 ERP 物料扩展模型，确保 db.create_all() 能创建对应表
+    # 导入 ERP 物料扩展与全链路模型，确保 db.create_all() 能创建对应表
     try:
+        import models.materials_flow  # noqa: F401
+        import models.materials_quality  # noqa: F401
         import models.materials_erp  # noqa: F401
     except ImportError as e:
         logger.warning(f"导入ERP物料扩展模型失败: {e}")
@@ -3945,6 +4029,7 @@ def register_api_blueprints():
     # 导入 api_bp 和所有获取子蓝图的函数
     from restful_api import (
         api_bp, get_avatar_bp, get_auth_bp, get_bugs_bp, get_materials_bp, get_materials_erp_bp,
+        get_materials_flow_bp, get_materials_quality_bp,
         get_contracts_bp, get_projects_bp, get_statistics_bp, get_users_bp,
         get_notifications_bp, get_attendance_bp, get_system_bp, get_activities_bp,
         get_work_logs_bp, get_bug_statistics_bp, get_delivery_tracking_bp,
@@ -3962,6 +4047,8 @@ def register_api_blueprints():
         (get_bugs_bp, None),
         (get_materials_bp, None),
         (get_materials_erp_bp, None),
+        (get_materials_flow_bp, None),
+        (get_materials_quality_bp, None),
         (get_contracts_bp, None),
         (get_projects_bp, None),
         (get_statistics_bp, None),
@@ -4009,6 +4096,15 @@ def register_api_blueprints():
     
     # Flask-RESTful 资源统一权限守卫（app 层，覆盖嵌套蓝图资源）
     register_resource_guard(app)
+
+    # 物料仓库行级授权（app 层：嵌套蓝图 before_request 不会作用于子蓝图路由）
+    from flask import request as _flask_request
+    from services.warehouse_scope import enforce_warehouse_scope as _enforce_warehouse_scope
+
+    @app.before_request
+    def _guard_material_warehouse_scope():
+        if _flask_request.path.startswith('/api/materials'):
+            return _enforce_warehouse_scope()
 
     # 注册 api_bp 到 Flask app
     app.register_blueprint(api_bp)
@@ -4691,9 +4787,160 @@ def migrate_database():
                 db.session.rollback()
                 logger.warning(f"创建默认职位失败: {str(e)}")
 
+        _migrate_material_schema()
+
         logger.debug("数据库迁移检查完成")
     except Exception as e:
         logger.error(f"数据库迁移检查失败: {str(e)}")
+
+
+def _migrate_material_schema():
+    """物料系统 v2.0 增量列迁移（幂等，兼容 SQLite / MySQL 8.0）。
+
+    新增 23 张 erp_* 表由 db.create_all() 建表；本函数只负责给既有表补列、
+    统一状态码以及修正历史数据口径，不改动既有业务数据。
+    """
+    from sqlalchemy import inspect
+
+    # 列名 -> 通用 SQL 类型（不带 SQLite 专有关键字）
+    column_specs = {
+        'material_categories': {
+            'sort_order': 'INTEGER DEFAULT 0',
+            'code_prefix': 'VARCHAR(8)',
+            'spec_template_id': 'INTEGER',
+            'status': "VARCHAR(20) DEFAULT 'active'",
+        },
+        'materials': {
+            'material_type': "VARCHAR(20) DEFAULT 'component'",
+            'trace_mode': "VARCHAR(20) DEFAULT 'batch'",
+            'default_warehouse_id': 'INTEGER',
+            'reorder_point': 'FLOAT',
+            'max_stock': 'FLOAT',
+            'standard_lead_time_days': 'INTEGER DEFAULT 0',
+            'shelf_life_days': 'INTEGER',
+            'is_sensitive': 'BOOLEAN DEFAULT 0',
+            'revision': "VARCHAR(20) DEFAULT 'A'",
+            'effective_from': 'DATETIME',
+            'effective_to': 'DATETIME',
+            'version': 'INTEGER DEFAULT 1',
+        },
+        'warehouses': {
+            'warehouse_type': "VARCHAR(20) DEFAULT 'raw'",
+        },
+        'locations': {
+            'batch_rule': "VARCHAR(20) DEFAULT 'fefo'",
+        },
+        'inventories': {
+            'batch_no': "VARCHAR(100) DEFAULT ''",
+            'qc_status': "VARCHAR(20) DEFAULT 'released'",
+            'frozen_quantity': 'FLOAT DEFAULT 0',
+            'last_in_date': 'DATETIME',
+            'last_out_date': 'DATETIME',
+            'version': 'INTEGER DEFAULT 1',
+        },
+        'serial_numbers': {
+            'batch_no': 'VARCHAR(100)',
+            'supplier_id': 'INTEGER',
+            'manufacture_date': 'DATETIME',
+            'expiry_date': 'DATETIME',
+            'warranty_start': 'DATETIME',
+            'warranty_end': 'DATETIME',
+            'project_id': 'INTEGER',
+            'work_order_no': 'VARCHAR(100)',
+            'customer': 'VARCHAR(255)',
+        },
+        'inventory_checks': {
+            'frozen_at': 'DATETIME',
+            'frozen_by': 'INTEGER',
+            'blind_count': 'BOOLEAN DEFAULT 0',
+            'recheck_count': 'INTEGER DEFAULT 0',
+        },
+        'inventory_check_details': {
+            'approved_by': 'INTEGER',
+            'approved_at': 'DATETIME',
+            'adjustment_doc_no': 'VARCHAR(50)',
+        },
+        'erp_suppliers': {
+            'qualification_status': "VARCHAR(20) DEFAULT 'none'",
+            'qualified_category_ids': 'TEXT',
+            'business_license_no': 'VARCHAR(100)',
+            'license_expiry': 'DATETIME',
+            'on_time_rate': 'FLOAT DEFAULT 100',
+            'quality_pass_rate': 'FLOAT DEFAULT 100',
+        },
+        'erp_supplier_materials': {
+            'effective_from': 'DATETIME',
+            'effective_to': 'DATETIME',
+            'is_preferred': 'BOOLEAN DEFAULT 0',
+        },
+        'erp_purchase_orders': {
+            'contract_no': 'VARCHAR(100)',
+            'payment_terms': 'VARCHAR(100)',
+            'incoterm': 'VARCHAR(30)',
+            'buyer_id': 'INTEGER',
+            'confirmed_date': 'DATETIME',
+        },
+        'erp_purchase_order_items': {
+            'inspected_quantity': 'FLOAT DEFAULT 0',
+            'rejected_quantity': 'FLOAT DEFAULT 0',
+        },
+        'erp_material_batches': {
+            'supplier_id': 'INTEGER',
+            'supplier_lot_no': 'VARCHAR(100)',
+            'qc_status': "VARCHAR(20) DEFAULT 'released'",
+            'lock_status': "VARCHAR(20) DEFAULT 'none'",
+            'msl_level': 'INTEGER',
+            'bake_hours': 'FLOAT',
+            'bake_expiry_at': 'DATETIME',
+            'coa_url': 'VARCHAR(500)',
+            'rohs_report_url': 'VARCHAR(500)',
+            'inspection_id': 'INTEGER',
+        },
+        'erp_material_boms': {
+            'ecn_no': 'VARCHAR(50)',
+            'effective_from': 'DATETIME',
+            'effective_to': 'DATETIME',
+            'base_qty': 'FLOAT DEFAULT 1',
+            'bom_level': 'INTEGER DEFAULT 1',
+            'approved_by': 'INTEGER',
+            'approved_at': 'DATETIME',
+        },
+        'erp_material_bom_items': {
+            'position_no': 'VARCHAR(50)',
+            'is_key': 'BOOLEAN DEFAULT 0',
+            'substitute_group': 'VARCHAR(50)',
+            'phase_in_date': 'DATETIME',
+            'phase_out_date': 'DATETIME',
+            'version_id': 'INTEGER',
+        },
+    }
+
+    try:
+        inspector = inspect(db.engine)
+        for table, cols in column_specs.items():
+            if not inspector.has_table(table):
+                continue
+            existing = {c['name'] for c in inspector.get_columns(table)}
+            for col_name, col_type in cols.items():
+                if col_name in existing:
+                    continue
+                try:
+                    db.session.execute(db.text(
+                        f"ALTER TABLE {table} ADD COLUMN {col_name} {col_type}"))
+                    db.session.commit()
+                    logger.info(f"物料v2迁移：{table}.{col_name} 已补齐")
+                except Exception as e:
+                    db.session.rollback()
+                    logger.warning(f"物料v2迁移：{table}.{col_name} 添加失败: {e}")
+
+        # 历史序列号状态映射：available -> in_stock
+        if inspector.has_table('serial_numbers'):
+            db.session.execute(db.text(
+                "UPDATE serial_numbers SET status = 'in_stock' WHERE status = 'available'"))
+            db.session.commit()
+    except Exception as e:
+        db.session.rollback()
+        logger.warning(f"物料v2迁移检查异常: {e}")
 
 # 初始化数据库和创建示例数据
 def ensure_performance_indexes():
@@ -5003,6 +5250,9 @@ class WikiPage(db.Model):
 
 
 # ==================== WIKI 模块结束 ====================
+
+# 模块导入即加载物料扩展模型，保证 db.create_all() / migrate_database() 能见到完整元数据
+init_models()
 
 if __name__ == '__main__':
     start_app()

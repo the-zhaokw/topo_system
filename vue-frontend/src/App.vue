@@ -158,6 +158,18 @@
               <el-icon><Link /></el-icon>
               <span>物料关系</span>
             </el-menu-item>
+            <el-menu-item index="/materials/spec-templates">
+              <el-icon><Collection /></el-icon>
+              <span>规格参数模板</span>
+            </el-menu-item>
+            <el-menu-item index="/materials/versions">
+              <el-icon><Connection /></el-icon>
+              <span>版本与替代关系</span>
+            </el-menu-item>
+            <el-menu-item index="/materials/validation-rules">
+              <el-icon><Warning /></el-icon>
+              <span>校验规则与SoD</span>
+            </el-menu-item>
           </el-menu-item-group>
           <el-menu-item-group title="采购管理">
             <el-menu-item index="/materials/requisitions">
@@ -202,6 +214,42 @@
               <el-icon><Ticket /></el-icon>
               <span>序列号管理</span>
             </el-menu-item>
+            <el-menu-item index="/materials/stock-documents">
+              <el-icon><Document /></el-icon>
+              <span>库存单据工作台</span>
+            </el-menu-item>
+            <el-menu-item index="/materials/scrap-orders">
+              <el-icon><Warning /></el-icon>
+              <span>报废处置</span>
+            </el-menu-item>
+          </el-menu-item-group>
+          <el-menu-item-group title="质量与追溯">
+            <el-menu-item index="/materials/inspections">
+              <el-icon><Checked /></el-icon>
+              <span>检验管理</span>
+            </el-menu-item>
+            <el-menu-item index="/materials/nonconformities">
+              <el-icon><Warning /></el-icon>
+              <span>不合格与 MRB</span>
+            </el-menu-item>
+            <el-menu-item index="/materials/trace">
+              <el-icon><Connection /></el-icon>
+              <span>全链路追溯与召回</span>
+            </el-menu-item>
+          </el-menu-item-group>
+          <el-menu-item-group title="预警与审批">
+            <el-menu-item index="/materials/alerts">
+              <el-icon><Bell /></el-icon>
+              <span>预警中心</span>
+            </el-menu-item>
+            <el-menu-item index="/materials/alert-rules">
+              <el-icon><Setting /></el-icon>
+              <span>预警规则</span>
+            </el-menu-item>
+            <el-menu-item index="/materials/approvals">
+              <el-icon><Checked /></el-icon>
+              <span>物料审批中心</span>
+            </el-menu-item>
           </el-menu-item-group>
           <el-menu-item-group title="销售管理">
             <el-menu-item index="/materials/sales-orders">
@@ -221,6 +269,14 @@
             <el-menu-item index="/materials/erp-reports">
               <el-icon><DataAnalysis /></el-icon>
               <span>ERP 经营分析</span>
+            </el-menu-item>
+            <el-menu-item index="/materials/supplier-performance">
+              <el-icon><TrendCharts /></el-icon>
+              <span>供应商绩效</span>
+            </el-menu-item>
+            <el-menu-item index="/materials/reports-hub">
+              <el-icon><Download /></el-icon>
+              <span>全链路报表与导出</span>
             </el-menu-item>
           </el-menu-item-group>
         </el-sub-menu>

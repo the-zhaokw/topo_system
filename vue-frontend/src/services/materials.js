@@ -551,6 +551,233 @@ class MaterialsService {
   async getErpReport(type, params = {}) {
     return api.get(`/materials/erp/reports/${type}`, { params });
   }
+
+  // ==================== v2.0 全链路扩展接口 ====================
+
+  // 分类编码 / 规格模板 / 参数值
+  async getCategoryNextCode(categoryId) {
+    return api.get(`/materials/categories/${categoryId}/next-code`);
+  }
+  async getSpecTemplates(params = {}) {
+    return api.get('/materials/spec-templates', { params });
+  }
+  async createSpecTemplate(data) {
+    return api.post('/materials/spec-templates', data);
+  }
+  async updateSpecTemplate(id, data) {
+    return api.put(`/materials/spec-templates/${id}`, data);
+  }
+  async saveSpecTemplateFields(id, fields) {
+    return api.post(`/materials/spec-templates/${id}/fields`, { fields });
+  }
+  async getSpecValues(materialId, params = {}) {
+    return api.get(`/materials/materials/${materialId}/spec-values`, { params });
+  }
+  async saveSpecValues(materialId, values, versionId = 0) {
+    return api.put(`/materials/materials/${materialId}/spec-values`, { values, version_id: versionId });
+  }
+
+  // 物料生命周期
+  async materialLifecycle(id, action, data = {}) {
+    return api.post(`/materials/materials/${id}/${action}`, data);
+  }
+
+  // 版本与替代
+  async getMaterialVersions(materialId, params = {}) {
+    return api.get(`/materials/materials/${materialId}/versions`, { params });
+  }
+  async createMaterialVersion(materialId, data) {
+    return api.post(`/materials/materials/${materialId}/versions`, data);
+  }
+  async approveMaterialVersion(versionId) {
+    return api.post(`/materials/versions/${versionId}/approve`);
+  }
+  async getSubstitutes(params = {}) {
+    return api.get('/materials/substitutes', { params });
+  }
+  async createSubstitute(data) {
+    return api.post('/materials/substitutes', data);
+  }
+  async updateSubstitute(data) {
+    return api.put('/materials/substitutes', data);
+  }
+  async getAvailableSubstitutes(materialId, available = true) {
+    return api.get(`/materials/materials/${materialId}/substitutes`, { params: { available: available ? 1 : 0 } });
+  }
+
+  // BOM 展开与齐套
+  async explodeBom(bomId, quantity = 1) {
+    return api.get(`/materials/boms/${bomId}/explode`, { params: { quantity } });
+  }
+  async bomKitting(materialId, quantity = 1) {
+    return api.get('/materials/boms/kitting', { params: { material_id: materialId, quantity } });
+  }
+
+  // 供应商资质 / 阶梯价 / 绩效 / 采购变更
+  async getSupplierQualifications(supplierId, params = {}) {
+    return api.get(`/materials/suppliers/${supplierId}/qualifications`, { params });
+  }
+  async createSupplierQualification(supplierId, data) {
+    return api.post(`/materials/suppliers/${supplierId}/qualifications`, data);
+  }
+  async getPriceTiers(smId, params = {}) {
+    return api.get(`/materials/supplier-materials/${smId}/price-tiers`, { params });
+  }
+  async createPriceTier(smId, data) {
+    return api.post(`/materials/supplier-materials/${smId}/price-tiers`, data);
+  }
+  async getSupplierPerformance(params = {}) {
+    return api.get('/materials/suppliers/performance', { params });
+  }
+  async getPurchaseOrderChanges(orderId, params = {}) {
+    return api.get(`/materials/purchase-orders/${orderId}/changes`, { params });
+  }
+  async createPurchaseOrderChange(orderId, data) {
+    return api.post(`/materials/purchase-orders/${orderId}/changes`, data);
+  }
+
+  // 统一库存单据
+  async getStockDocuments(params = {}) {
+    return api.get('/materials/stock-documents', { params });
+  }
+  async getStockDocument(id) {
+    return api.get(`/materials/stock-documents/${id}`);
+  }
+  async createStockDocument(data, idempotencyKey) {
+    return api.post('/materials/stock-documents', data,
+      idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined);
+  }
+  async updateStockDocument(id, data) {
+    return api.put(`/materials/stock-documents/${id}`, data);
+  }
+  async deleteStockDocument(id) {
+    return api.delete(`/materials/stock-documents/${id}`);
+  }
+  async stockDocumentAction(id, action, data = {}) {
+    return api.post(`/materials/stock-documents/${id}/${action}`, data);
+  }
+  async freezeInventory(inventoryId, data = { frozen: true }) {
+    return api.post(`/materials/inventory/${inventoryId}/freeze`, data);
+  }
+
+  // 盘点闭环
+  async inventoryCheckAction(id, action, data = {}) {
+    return api.post(`/materials/inventory-checks/${id}/${action}`, data);
+  }
+
+  // 报废单
+  async getScrapOrders(params = {}) {
+    return api.get('/materials/scrap-orders', { params });
+  }
+  async getScrapOrder(id) {
+    return api.get(`/materials/scrap-orders/${id}`);
+  }
+  async createScrapOrder(data) {
+    return api.post('/materials/scrap-orders', data);
+  }
+  async updateScrapOrder(id, data) {
+    return api.put(`/materials/scrap-orders/${id}`, data);
+  }
+  async scrapOrderAction(id, action, data = {}) {
+    return api.post(`/materials/scrap-orders/${id}/${action}`, data);
+  }
+
+  // 追溯与召回
+  async batchTrace(batchNo) {
+    return api.get(`/materials/batches/${encodeURIComponent(batchNo)}/trace`);
+  }
+  async recallImpact(batchNo) {
+    return api.get('/materials/recall-impact', { params: { batch_no: batchNo } });
+  }
+  async getSnBindings(params = {}) {
+    return api.get('/materials/sn-bindings', { params });
+  }
+  async createSnBinding(data) {
+    return api.post('/materials/sn-bindings', data);
+  }
+  async serialTrace(sn) {
+    return api.get(`/materials/serial-trace/${encodeURIComponent(sn)}`);
+  }
+
+  // 质检与不合格品
+  async getInspections(params = {}) {
+    return api.get('/materials/inspections', { params });
+  }
+  async getInspection(id) {
+    return api.get(`/materials/inspections/${id}`);
+  }
+  async createInspection(data) {
+    return api.post('/materials/inspections', data);
+  }
+  async updateInspection(id, data) {
+    return api.put(`/materials/inspections/${id}`, data);
+  }
+  async concludeInspection(id, data) {
+    return api.post(`/materials/inspections/${id}/conclude`, data);
+  }
+  async getNonconformities(params = {}) {
+    return api.get('/materials/nonconformities', { params });
+  }
+  async createNonconformity(data) {
+    return api.post('/materials/nonconformities', data);
+  }
+  async mrbDecision(id, data) {
+    return api.post(`/materials/nonconformities/${id}/mrb-decision`, data);
+  }
+
+  // 预警中心
+  async getAlerts(params = {}) {
+    return api.get('/materials/alerts', { params });
+  }
+  async getAlertHistory(params = {}) {
+    return api.get('/materials/alerts/history', { params });
+  }
+  async getAlertStatistics() {
+    return api.get('/materials/alerts/statistics');
+  }
+  async scanAlerts(data = {}) {
+    return api.post('/materials/alerts/scan', data);
+  }
+  async alertAction(id, action, data = {}) {
+    return api.post(`/materials/alerts/${id}/${action}`, data);
+  }
+  async getAlertRules(params = {}) {
+    return api.get('/materials/alert-rules', { params });
+  }
+  async createAlertRule(data) {
+    return api.post('/materials/alert-rules', data);
+  }
+  async updateAlertRule(data) {
+    return api.put('/materials/alert-rules', data);
+  }
+
+  // 审批
+  async getApprovals(view = 'pending') {
+    return api.get(`/materials/approvals/${view}`);
+  }
+  async approvalAction(id, action, data = {}) {
+    return api.post(`/materials/approvals/${id}/${action}`, data);
+  }
+  async getApprovalFlows(params = {}) {
+    return api.get('/materials/approval-flows', { params });
+  }
+  async createApprovalFlow(data) {
+    return api.post('/materials/approval-flows', data);
+  }
+  async updateApprovalFlow(data) {
+    return api.put('/materials/approval-flows', data);
+  }
+
+  // 报表与权限矩阵
+  async getExtendedReport(type, params = {}) {
+    return api.get(`/materials/reports/${type}`, { params });
+  }
+  async getPermissionMatrix() {
+    return api.get('/materials/permissions/matrix');
+  }
+  async getValidationRules() {
+    return api.get('/materials/validation-rules');
+  }
 }
 
 export default new MaterialsService();

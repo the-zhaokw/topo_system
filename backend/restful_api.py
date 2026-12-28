@@ -153,6 +153,14 @@ def get_materials_erp_bp():
     from api.materials_erp import materials_erp_bp
     return materials_erp_bp
 
+def get_materials_flow_bp():
+    from api.materials_flow import materials_flow_bp
+    return materials_flow_bp
+
+def get_materials_quality_bp():
+    from api.materials_quality import materials_quality_bp
+    return materials_quality_bp
+
 def get_contracts_bp():
     from api.contracts import contracts_bp
     return contracts_bp
